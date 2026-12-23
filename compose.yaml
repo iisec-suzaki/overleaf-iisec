@@ -143,6 +143,11 @@ services:
       TRANSLATION_MAX_DOCUMENT_CHARS: ${TRANSLATION_MAX_DOCUMENT_CHARS:-500000}
       TRANSLATION_DB_PATH: /data/translation.sqlite3
       LOG_LEVEL: INFO
+      # ホスト側にプロキシ設定が伝わっても、コンテナ内部の自己通信
+      # （healthcheck や host.docker.internal 越しの LLM 参照）を迂回させる。
+      # ラボの本番デプロイ環境で既に運用済みの設定で、上流との差分を減らす目的もある。
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 10s
