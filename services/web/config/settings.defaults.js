@@ -1292,6 +1292,11 @@ module.exports = {
         __dirname,
         '../modules/llm/frontend/js/components/llm-compliance-rail-pane'
       ),
+      // svg-preview モジュール由来（2026-12, issue #21）: .svg の安全プレビュー。
+      Path.resolve(
+        __dirname,
+        '../modules/svg-preview/frontend/js/rail/svg-preview-rail-entry.tsx'
+      ),
     ],
     railPopovers: [],
     railActions: [],

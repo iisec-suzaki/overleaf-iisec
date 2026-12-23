@@ -39,16 +39,18 @@ export default function CodeMirrorBridge() {
   const state = useCodeMirrorStateContext()
   const view = useCodeMirrorViewContext()
 
-  // レンダリングのたびに最新へ更新します（view は常に最新文書を持つオブジェクト）。
-  bridged = { state, view }
-
+  // 保持の更新は effect 内で行います。レンダリング中に代入すると、
+  // 同じ view での再描画時に「前 effect の cleanup（後片付け）」が後から走って
+  // 消してしまい、bridged が null のまま固定される（issue #21 で判明）。
+  // React は cleanup → setup を同一コミット内で順に実行するため、この形なら
+  // 再描画でも null になる隙ができません。
   useEffect(() => {
+    bridged = { state, view }
     listeners.forEach(listener => listener())
     return () => {
-      // このコンポーネントが外れるときだけ、現在保持分を消します。
-      if (bridged && bridged.view === view) {
+      // 自分の保持分だけを消します（cleanup 時点では bridged はまだ自分の分）。
+      if (bridged && bridged.view === view && bridged.state === state) {
         bridged = null
-        listeners.forEach(listener => listener())
       }
     }
   }, [state, view])
