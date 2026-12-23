@@ -35,6 +35,8 @@ export type RailTabKey =
   // 追加（llm モジュール由来, 2026-11-26）: 「AI Assistant」から文書レビューを
   // 独立させた Compliance Review レールタブ（レビュー項目の共有画面と連携）。
   | 'llm-compliance'
+  // 追加（svg-preview モジュール, 2026-12, issue #21）: .svg の安全プレビュータブ。
+  | 'svg-preview'
 
 export type RailModalKey =
   | 'keyboard-shortcuts'
