@@ -24,11 +24,18 @@ export type SourceColorSettings = {
 
 export type CodeBlock = {
   environment: string
+  beginStart: number
   contentStart: number
   contentEnd: number
   content: string
   /** Optional language=... option written inside a lstlisting argument. */
   languageOption: string | null
+}
+
+export type RewriteResult = {
+  text: string
+  transformedBlocks: number
+  preambleInserted: boolean
 }
 
 export type TokenSpan = {
@@ -453,6 +460,7 @@ export function findCodeBlocks(text: string): CodeBlock[] {
     const contentEnd = endStart
     blocks.push({
       environment,
+      beginStart: startIndex,
       contentStart,
       contentEnd,
       content: text.slice(contentStart, contentEnd),
@@ -622,6 +630,135 @@ export function collectHighlightSpans(
     }
   }
   return spans
+}
+
+const SOURCE_COLOR_PREAMBLE = [
+  '\\usepackage{listings}',
+  '\\usepackage{xcolor}',
+  // escape markers: (*@ ... @*)
+  '\\lstset{escapeinside={(*@}{@*)}}',
+  // listings' built-in styles are disabled; our escaped commands own the colours.
+  '\\lstset{keywordstyle=, commentstyle=, stringstyle=, numberstyle=}',
+].join('\n') + '\n'
+
+/**
+ * Escape raw source text so it can be placed inside an escaped listings command
+ * (\textcolor{...}{...}) in LaTeX text mode.
+ */
+export function escapeTexText(value: string): string {
+  let escaped = ''
+  for (const ch of value) {
+    switch (ch) {
+      case '%': escaped += '\\%'; break
+      case '#': escaped += '\\#'; break
+      case '$': escaped += '\\textdollar{}'; break
+      case '_': escaped += '\\_'; break
+      case '&': escaped += '\\&'; break
+      case '{': escaped += '\\textbraceleft{}'; break
+      case '}': escaped += '\\textbraceright{}'; break
+      case '\\': escaped += '\\textbackslash{}'; break
+      case '^': escaped += '\\textasciicircum{}'; break
+      case '~': escaped += '\\textasciitilde{}'; break
+      default: escaped += ch
+    }
+  }
+  return escaped
+}
+
+function hexColorForHtmlModel(color: string): string {
+  const trimmed = color.trim();
+  if (trimmed.startsWith('#')) return trimmed.slice(1);
+  return trimmed;
+}
+
+function transformBlockContent(
+  content: string,
+  spans: TokenSpan[],
+  palette: Palette
+): string {
+  let out = ''
+  let cursor = 0
+
+  for (const span of spans) {
+    out += content.slice(cursor, span.from)
+    const token = content.slice(span.from, span.to);
+    const hex = hexColorForHtmlModel(palette[span.kind]);
+    const lineParts = token.split('\n');
+
+    for (let i = 0; i < lineParts.length; i += 1) {
+      const part = lineParts[i]
+      if (part) {
+        out += `(*@\\textcolor[HTML]{${hex}}{${escapeTexText(part)}}@*)`
+      }
+      if (i < lineParts.length - 1) out += '\n'
+    }
+    cursor = span.to
+  }
+
+  out += content.slice(cursor)
+  return out
+}
+
+/**
+ * Rewrite existing verbatim / lstlisting code blocks into listings environments
+ * with per-token \textcolor commands enclosed by listings escape markers.
+ *
+ * Existing verbatim-like environments are converted to lstlisting. The preamble
+ * gains listings + xcolor and the escape/style configuration.
+ */
+export function rewriteTexSource(
+  text: string,
+  settings: SourceColorSettings
+): RewriteResult {
+  if (!settings.enabled) {
+    return { text, transformedBlocks: 0, preambleInserted: false }
+  }
+
+  const blocks = findCodeBlocks(text)
+  if (!blocks.length) {
+    return { text, transformedBlocks: 0, preambleInserted: false }
+  }
+
+  let rewritten = text
+
+  // Replace blocks from the end backwards so original offsets stay valid.
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i];
+    const language = resolveLanguageForBlock(block, settings)
+    const spans = tokenizeCode(block.content, language)
+    const transformedContent = transformBlockContent(block.content, spans, settings.palette)
+
+    const originalEndMarker = `\\end{${block.environment}}`
+    const endOffset = block.contentEnd + originalEndMarker.length;
+
+    // Preserve an existing lstlisting begin (including its optional argument);
+    // convert verbatim-like environments to lstlisting.
+    const newBegin =
+      block.environment === 'lstlisting'
+        ? text.slice(block.beginStart, block.contentStart)
+        : '\\begin{lstlisting}';
+
+    const replacement =
+      newBegin + transformedContent + '\\end{lstlisting}';
+
+    rewritten =
+      rewritten.slice(0, block.beginStart) +
+      replacement +
+      rewritten.slice(endOffset);
+  }
+
+  const docBeginIndex = rewritten.indexOf('\\begin{document}');
+  const insertionPoint = docBeginIndex >= 0 ? docBeginIndex : 0;
+  rewritten =
+    rewritten.slice(0, insertionPoint) +
+    SOURCE_COLOR_PREAMBLE +
+    rewritten.slice(insertionPoint);
+
+  return {
+    text: rewritten,
+    transformedBlocks: blocks.length,
+    preambleInserted: true,
+  };
 }
 
 export const DEFAULT_SETTINGS: SourceColorSettings = {

@@ -8,6 +8,8 @@ import {
   tokenizeCode,
   detectLanguage,
   collectHighlightSpans,
+  rewriteTexSource,
+  escapeTexText,
   DEFAULT_SETTINGS,
   LANGUAGES,
   THEMES,
@@ -153,3 +155,71 @@ test('theme and palette configuration are coherent', () => {
   assert.equal(standard.comment, THEMES[0].palette.comment)
   assert.equal(CSS_VARIABLES.keyword, '--ol-source-color-keyword')
 })
+
+test('escapeTexText converts TeX-special source characters to text-mode macros', () => {
+  assert.equal(
+    escapeTexText('foo_bar%{}\\$#&^~'),
+    'foo\\_bar\\%\\textbraceleft{}\\textbraceright{}\\textbackslash{}\\textdollar{}\\#\\&\\textasciicircum{}\\textasciitilde{}'
+  )
+})
+
+test('rewriteTexSource converts verbatim to lstlisting and emits per-token textcolor', () => {
+  const source = [
+    '\\documentclass{article}',
+    '\\begin{document}',
+    'before text',
+    '\\begin{verbatim}',
+    'const x = 100; // comment',
+    '\\end{verbatim}',
+    'after text',
+    '\\end{document}',
+  ].join('\n')
+
+  const result = rewriteTexSource(source, DEFAULT_SETTINGS)
+  assert.equal(result.transformedBlocks, 1)
+  assert.equal(result.preambleInserted, true)
+  assert.ok(result.text.includes('\\usepackage{listings}'))
+  assert.ok(result.text.includes('\\usepackage{xcolor}'))
+  assert.ok(result.text.includes('\\lstset{escapeinside={(*@}{@*)}}'))
+  assert.ok(result.text.includes('\\begin{lstlisting}'))
+  assert.ok(result.text.includes('\\end{lstlisting}'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{9b5de5}{const}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{e56b3c}{100}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{4d9f56}{// comment}@*)'))
+  assert.ok(result.text.indexOf('\\usepackage{listings}') < result.text.indexOf('\\begin{document}'))
+})
+
+test('rewriteTexSource preserves lstlisting language option and escapes special chars', () => {
+  const source = [
+    '\\documentclass{article}',
+    '\\begin{document}',
+    '\\begin{lstlisting}[language=Python]',
+    'def greet(name: str):',
+    '    print("a_b%c{}")  # comment',
+    '\\end{lstlisting}',
+    '\\end{document}',
+  ].join('\n')
+
+  const result = rewriteTexSource(source, DEFAULT_SETTINGS)
+  assert.equal(result.transformedBlocks, 1)
+  assert.ok(result.text.includes('\\begin{lstlisting}[language=Python]'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{9b5de5}{def}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{2e86c1}{str}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{b8860d}{greet}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{b8860d}{print}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{e56b3c}{"a\\_b\\%c\\textbraceleft{}\\textbraceright{}"}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{4d9f56}{\\# comment}@*)'))
+})
+
+test('rewriteTexSource does nothing when disabled or without code blocks', () => {
+  const plain = '\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}'
+  assert.equal(rewriteTexSource(plain, DEFAULT_SETTINGS).transformedBlocks, 0)
+  assert.equal(rewriteTexSource(plain, DEFAULT_SETTINGS).text, plain)
+
+  const source = '\\begin{verbatim}\nconst x = 1;\n\\end{verbatim}'
+  const disabled = rewriteTexSource(source, { ...DEFAULT_SETTINGS, enabled: false })
+  assert.equal(disabled.transformedBlocks, 0)
+  assert.equal(disabled.text, source)
+})
+
+

@@ -1040,12 +1040,6 @@ module.exports = {
         __dirname,
         '../modules/llm/frontend/js/extensions/llm-inline-completion'
       ),
-      // source-color モジュール（issue #33）: verbatim／lstlisting の
-      // ソースコードを構文要素ごとに色付けするエディタ拡張。
-      Path.resolve(
-        __dirname,
-        '../modules/source-color/frontend/js/extensions/source-color-extension.ts'
-      ),
     ],
     sourceEditorVisualExtensions: [],
     sourceEditorComponents: [
@@ -1263,7 +1257,7 @@ module.exports = {
     referenceSearchSetting: [],
     settingsModalEditorTabSections: [
       // source-color モジュール（issue #33）: Settings → Editor タブに
-      // 言語・配色テーマ・構文要素別の色設定を追加。
+      // 言語・配色テーマ・構文要素別の色設定＋既存ブロックへの適用操作を追加。
       Path.resolve(
         __dirname,
         '../modules/source-color/frontend/js/settings/source-color-settings-section.tsx'
