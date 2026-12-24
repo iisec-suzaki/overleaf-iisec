@@ -1,0 +1,710 @@
+/**
+ * Source Color module core utilities (issue #33).
+ *
+ * Pure functions for:
+ *  - finding verbatim / listings source-code environments in a LaTeX document
+ *  - choosing a programming language (explicit option, setting, or auto-detection)
+ *  - tokenising code into keyword / type / function / literal / comment ranges
+ *  - palette themes and persisted settings
+ *
+ * The editor extension consumes these functions to render token colours in the
+ * source editor and visual editor without transforming the LaTeX source.
+ */
+
+export type SyntaxKind = 'keyword' | 'type' | 'function' | 'literal' | 'comment'
+
+export type Palette = Record<SyntaxKind, string>
+
+export type SourceColorSettings = {
+  enabled: boolean
+  language: string
+  theme: string
+  palette: Palette
+}
+
+export type CodeBlock = {
+  environment: string
+  contentStart: number
+  contentEnd: number
+  content: string
+  /** Optional language=... option written inside a lstlisting argument. */
+  languageOption: string | null
+}
+
+export type TokenSpan = {
+  from: number
+  to: number
+  kind: SyntaxKind
+}
+
+export type HighlightSpan = TokenSpan
+
+export const SUPPORTED_ENVIRONMENTS = [
+  'verbatim',
+  'verbatim*',
+  'Verbatim',
+  'boxedverbatim',
+  'lstlisting',
+]
+
+export const SYNTAX_KINDS: SyntaxKind[] = [
+  'keyword',
+  'type',
+  'function',
+  'literal',
+  'comment',
+]
+
+export const CSS_VARIABLES: Record<SyntaxKind, string> = {
+  keyword: '--ol-source-color-keyword',
+  type: '--ol-source-color-type',
+  function: '--ol-source-color-function',
+  literal: '--ol-source-color-literal',
+  comment: '--ol-source-color-comment',
+}
+
+export const THEMES = [
+  {
+    id: 'standard',
+    label: '標準（IISEC 既定）',
+    palette: {
+      keyword: '#9b5de5',
+      type: '#2e86c1',
+      function: '#b8860d',
+      literal: '#e56b3c',
+      comment: '#4d9f56',
+    } satisfies Palette,
+  },
+  {
+    id: 'pastel',
+    label: 'パステル',
+    palette: {
+      keyword: '#8ab4ff',
+      type: '#5fa8d3',
+      function: '#c99a6b',
+      literal: '#ff9d6b',
+      comment: '#6aa84f',
+    } satisfies Palette,
+  },
+  {
+    id: 'high-contrast',
+    label: '高コントラスト',
+    palette: {
+      keyword: '#7c1fb0',
+      type: '#1268b3',
+      function: '#a66b00',
+      literal: '#dc4e1c',
+      comment: '#2f8a46',
+    } satisfies Palette,
+  },
+  {
+    id: 'warm',
+    label: '暖色アクセント',
+    palette: {
+      keyword: '#a36e91',
+      type: '#3d7fa6',
+      function: '#b37d45',
+      literal: '#dd6b4a',
+      comment: '#6f8f55',
+    } satisfies Palette,
+  },
+]
+
+export const LANGUAGES = [
+  'javascript',
+  'typescript',
+  'python',
+  'c',
+  'cpp',
+  'java',
+  'rust',
+  'go',
+]
+
+export const LANGUAGE_LABELS: Record<string, string> = {
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  python: 'Python',
+  c: 'C',
+  cpp: 'C++',
+  java: 'Java',
+  rust: 'Rust',
+  go: 'Go',
+}
+
+const LANGUAGE_ALIASES: Record<string, string> = {
+  javascript: 'javascript',
+  js: 'javascript',
+  typescript: 'typescript',
+  ts: 'typescript',
+  python: 'python',
+  py: 'python',
+  c: 'c',
+  cpp: 'cpp',
+  'c++': 'cpp',
+  java: 'java',
+  rust: 'rust',
+  go: 'go',
+  golang: 'go',
+}
+
+export function normalizeLanguage(value: string | null | undefined): string | null {
+  if (!value) return null
+  const cleaned = value.trim().replace(/^\{/, '').replace(/\}$/, '').toLowerCase()
+  return LANGUAGE_ALIASES[cleaned] ?? null
+}
+
+type LanguageDefinition = {
+  keywords: Set<string>
+  types: Set<string>
+  literals: Set<string>
+  lineComments: string[]
+  blockComments: boolean
+  quotes: string[]
+  python: boolean
+}
+
+const wordSet = (values: string[]) => new Set(values)
+
+const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
+  javascript: {
+    keywords: wordSet([
+      'const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'while',
+      'do', 'switch', 'case', 'break', 'continue', 'class', 'new', 'this',
+      'super', 'extends', 'static', 'async', 'await', 'import', 'export',
+      'default', 'typeof', 'instanceof', 'throw', 'try', 'catch', 'finally',
+      'yield', 'delete', 'of', 'in', 'from', 'as', 'debugger', 'arguments',
+    ]),
+    types: wordSet([
+      'number', 'string', 'boolean', 'void', 'bigint', 'symbol', 'object',
+      'undefined', 'null', 'any', 'unknown', 'never', 'Function', 'Array',
+      'Date', 'Map', 'Set', 'Promise',
+    ]),
+    literals: wordSet([
+      'true', 'false', 'null', 'undefined', 'NaN', 'Infinity',
+    ]),
+    lineComments: ['//'],
+    blockComments: true,
+    quotes: ['"', "'", '`'],
+    python: false,
+  },
+  typescript: {
+    keywords: wordSet([
+      'const', 'let', 'var', 'function', 'return', 'if', 'else', 'for', 'while',
+      'do', 'switch', 'case', 'break', 'continue', 'class', 'new', 'this',
+      'super', 'extends', 'static', 'async', 'await', 'import', 'export',
+      'default', 'typeof', 'instanceof', 'throw', 'try', 'catch', 'finally',
+      'yield', 'delete', 'of', 'in', 'from', 'as', 'interface', 'type',
+      'enum', 'namespace', 'declare', 'readonly', 'keyof', 'implements',
+      'private', 'public', 'protected', 'abstract', 'satisfies',
+    ]),
+    types: wordSet([
+      'number', 'string', 'boolean', 'void', 'bigint', 'symbol', 'object',
+      'undefined', 'null', 'any', 'unknown', 'never', 'Function', 'Array',
+      'Date', 'Map', 'Set', 'Promise',
+    ]),
+    literals: wordSet([
+      'true', 'false', 'null', 'undefined', 'NaN', 'Infinity',
+    ]),
+    lineComments: ['//'],
+    blockComments: true,
+    quotes: ['"', "'", '`'],
+    python: false,
+  },
+  python: {
+    keywords: wordSet([
+      'def', 'return', 'if', 'elif', 'else', 'for', 'while', 'class', 'break',
+      'continue', 'pass', 'raise', 'try', 'except', 'finally', 'with', 'as',
+      'import', 'from', 'global', 'nonlocal', 'lambda', 'yield', 'async',
+      'await', 'in', 'not', 'and', 'or', 'is', 'del', 'assert', 'super',
+    ]),
+    types: wordSet([
+      'int', 'str', 'float', 'bool', 'list', 'dict', 'tuple', 'set', 'bytes',
+      'complex', 'object', 'type', 'None',
+    ]),
+    literals: wordSet(['True', 'False', 'None', 'NaN', 'Infinity']),
+    lineComments: ['#'],
+    blockComments: false,
+    quotes: ['"', "'"],
+    python: true,
+  },
+  c: {
+    keywords: wordSet([
+      'auto', 'break', 'case', 'continue', 'default', 'do', 'else', 'extern',
+      'for', 'goto', 'if', 'inline', 'register', 'restrict', 'return',
+      'sizeof', 'static', 'struct', 'switch', 'typedef', 'union', 'volatile',
+      'while', 'enum', 'const', 'asm', 'sizeof*', 'restrict', 'delete',
+    ]),
+    types: wordSet([
+      'int', 'char', 'float', 'double', 'long', 'short', 'bool', 'void',
+      'unsigned', 'signed', 'size_t', 'uint8_t', 'uint16_t', 'uint32_t',
+      'uint64_t', 'int8_t', 'int16_t', 'int32_t', 'int64_t',
+    ]),
+    literals: wordSet(['true', 'false', 'NULL', 'nullptr']),
+    lineComments: ['//'],
+    blockComments: true,
+    quotes: ['"', "'"],
+    python: false,
+  },
+  cpp: {
+    keywords: wordSet([
+      'auto', 'break', 'case', 'continue', 'default', 'do', 'else', 'extern',
+      'for', 'goto', 'if', 'inline', 'register', 'restrict', 'return',
+      'sizeof', 'static', 'struct', 'switch', 'typedef', 'union', 'volatile',
+      'while', 'enum', 'const', 'constexpr', 'class', 'namespace', 'template',
+      'public', 'private', 'protected', 'friend', 'virtual', 'override',
+      'final', 'operator', 'delete', 'new', 'this', 'using', 'typename',
+      'decltype', 'noexcept', 'explicit', 'mutable', 'try', 'catch', 'throw',
+    ]),
+    types: wordSet([
+      'int', 'char', 'float', 'double', 'long', 'short', 'bool', 'void',
+      'unsigned', 'signed', 'size_t', 'string', 'vector', 'map', 'set',
+      'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t', 'int8_t', 'int16_t',
+      'int32_t', 'int64_t',
+    ]),
+    literals: wordSet(['true', 'false', 'NULL', 'nullptr']),
+    lineComments: ['//'],
+    blockComments: true,
+    quotes: ['"', "'"],
+    python: false,
+  },
+  java: {
+    keywords: wordSet([
+      'class', 'interface', 'enum', 'extends', 'implements', 'public',
+      'private', 'protected', 'static', 'final', 'abstract', 'synchronized',
+      'volatile', 'transient', 'native', 'return', 'if', 'else', 'for',
+      'while', 'do', 'switch', 'case', 'break', 'continue', 'try', 'catch',
+      'finally', 'throw', 'new', 'this', 'super', 'instanceof', 'import',
+      'package', 'const', 'assert', 'goto',
+    ]),
+    types: wordSet([
+      'boolean', 'byte', 'char', 'short', 'int', 'long', 'float', 'double',
+      'void', 'String', 'Object', 'Integer', 'Long', 'Double', 'Float',
+      'Boolean', 'Byte', 'Character', 'List', 'Map', 'Set', 'ArrayList',
+    ]),
+    literals: wordSet(['true', 'false', 'null']),
+    lineComments: ['//'],
+    blockComments: true,
+    quotes: ['"', "'"],
+    python: false,
+  },
+  rust: {
+    keywords: wordSet([
+      'fn', 'let', 'mut', 'const', 'static', 'async', 'await', 'return',
+      'match', 'if', 'else', 'for', 'while', 'loop', 'break', 'continue',
+      'struct', 'enum', 'trait', 'impl', 'pub', 'use', 'mod', 'crate', 'where',
+      'type', 'dyn', 'move', 'self', 'super', 'unsafe', 'extern', 'as',
+      'in', 'ref', 'mutability', 'macro',
+    ]),
+    types: wordSet([
+      'i8', 'i16', 'i32', 'i64', 'isize', 'u8', 'u16', 'u32', 'u64', 'usize',
+      'f32', 'f64', 'bool', 'char', 'str', 'String', 'Vec', 'Option', 'Result',
+      'Box', 'usize', 'isize',
+    ]),
+    literals: wordSet(['true', 'false', 'None', 'Some']),
+    lineComments: ['//'],
+    blockComments: true,
+    quotes: ['"', "'"],
+    python: false,
+  },
+  go: {
+    keywords: wordSet([
+      'package', 'func', 'var', 'const', 'type', 'struct', 'interface',
+      'return', 'if', 'else', 'for', 'switch', 'case', 'break', 'continue',
+      'defer', 'go', 'select', 'range', 'chan', 'import', 'map', 'nil',
+      'fallthrough', 'goto',
+    ]),
+    types: wordSet([
+      'int', 'int8', 'int16', 'int32', 'int64', 'uint', 'uint8', 'uint16',
+      'uint32', 'uint64', 'float32', 'float64', 'bool', 'string', 'byte',
+      'rune', 'complex64', 'complex128', 'error', 'any',
+    ]),
+    literals: wordSet(['true', 'false', 'nil']),
+    lineComments: ['//'],
+    blockComments: true,
+    quotes: ['"', "'"],
+    python: false,
+  },
+}
+
+const AUTO_DETECTION_HINTS: Record<string, Array<[RegExp, number]>> = {
+  javascript: [
+    [/\b(?:const|let|var)\b/g, 3],
+    [/=>/g, 3],
+    [/console\./g, 3],
+    [/\.log\s*\(/g, 2],
+    [/\b(?:async|await)\b/g, 1],
+  ],
+  typescript: [
+    [/\b(?:interface|type|enum|namespace)\b/g, 4],
+    [/\b:\s*(?:string|number|boolean|void|any|unknown|never)\b/g, 4],
+    [/readonly|satisfies|as\s+[A-Za-z_]/g, 2],
+  ],
+  python: [
+    [/\bdef\s+/g, 4],
+    [/print\s*\(/g, 3],
+    [/\b(?:elif|lambda|yield|nonlocal)\b/g, 2],
+    [/^\s*import\s+/g, 1],
+  ],
+  c: [
+    [/#include/g, 3],
+    [/\b(?:printf|scanf|malloc|free)\b/g, 3],
+    [/int\s+main/g, 4],
+    [/\b(?:struct|typedef)\b/g, 1],
+  ],
+  cpp: [
+    [/std::/g, 4],
+    [/cout\b|cin\b/g, 3],
+    [/#include\s*<(?:iostream|vector|string|map|algorithm)>/g, 3],
+    [/\b(?:template|namespace)\b/g, 2],
+  ],
+  java: [
+    [/public\s+class/g, 4],
+    [/System\.out/g, 3],
+    [/import\s+java/g, 2],
+    [/#include/g, 0],
+  ],
+  rust: [
+    [/\bfn\s+/g, 4],
+    [/println!\s*\(/g, 3],
+    [/\blet\s+mut\b/g, 2],
+    [/\.unwrap\s*\(/g, 1],
+  ],
+  go: [
+    [/^package\s+/g, 3],
+    [/\bfunc\s+/g, 4],
+    [/fmt\./g, 3],
+    [/:=/g, 2],
+  ],
+}
+
+export function detectLanguage(code: string): string {
+  if (!code.trim()) return 'javascript'
+
+  const words = code.match(/[A-Za-z_$][A-Za-z0-9_$]*/g) ?? []
+  let bestLanguage = 'javascript'
+  let bestScore = 0
+
+  for (const language of LANGUAGES) {
+    const def = LANGUAGE_DEFINITIONS[language]
+    let score = 0
+
+    for (const word of words) {
+      if (def.keywords.has(word)) score += 2
+      else if (def.types.has(word)) score += 1
+      else if (def.literals.has(word)) score += 0.5
+    }
+
+    for (const [pattern, weight] of AUTO_DETECTION_HINTS[language]) {
+      score += pattern.test(code) ? weight : 0
+    }
+
+    // JavaScript and TypeScript share a keyword set. Prefer TypeScript only
+    // when its own distinctive syntax appears; otherwise prefer JS.
+    if (score > bestScore) {
+      bestScore = score
+      bestLanguage = language
+    }
+  }
+
+  return bestLanguage
+}
+
+/**
+ * Find all supported environments and their content positions.
+ * Only verbatim and listings environments are transformed into coloured
+ * decorations; no LaTeX source rewrite is performed.
+ */
+export function findCodeBlocks(text: string): CodeBlock[] {
+  const blocks: CodeBlock[] = []
+  const startRegex = /\\begin\{([^}]+)\}/g
+  let skipUntil = 0
+
+  while (true) {
+    const match = startRegex.exec(text)
+    if (!match) break
+    const startIndex = match.index
+    if (startIndex < skipUntil) continue
+
+    const environment = match[1]
+    if (!SUPPORTED_ENVIRONMENTS.includes(environment)) continue
+
+    const beginEnd = startIndex + match[0].length
+    const endMarker = `\\end{${environment}}`
+    const endStart = text.indexOf(endMarker, beginEnd)
+    if (endStart < 0) continue // unclosed environment: do not decorate it
+    skipUntil = endStart + endMarker.length
+
+    let contentStart = beginEnd
+    let languageOption: string | null = null
+
+    if (environment === 'lstlisting' && text[contentStart] === '[') {
+      const closeBracket = text.indexOf(']', contentStart + 1)
+      if (closeBracket >= 0 && closeBracket < endStart) {
+        const optionText = text.slice(contentStart + 1, closeBracket)
+        const languageMatch = optionText.match(
+          /(?:^|[,;\s])language\s*=\s*\{?([^,;\s}]+)\}?/i
+        )
+        languageOption = languageMatch ? languageMatch[1] : null
+        contentStart = closeBracket + 1
+      }
+    }
+
+    const contentEnd = endStart
+    blocks.push({
+      environment,
+      contentStart,
+      contentEnd,
+      content: text.slice(contentStart, contentEnd),
+      languageOption,
+    })
+  }
+
+  return blocks
+}
+
+export function resolveLanguageForBlock(
+  block: CodeBlock,
+  settings: SourceColorSettings
+): string {
+  // Explicit lstlisting language option wins over a global setting.
+  const optionLanguage = normalizeLanguage(block.languageOption)
+  if (optionLanguage) return optionLanguage
+
+  if (settings.language !== 'auto') {
+    const configured = normalizeLanguage(settings.language)
+    if (configured) return configured
+  }
+
+  return detectLanguage(block.content)
+}
+
+type ScanResult = TokenSpan
+
+function isIdentifierStart(ch: string): boolean {
+  return /[A-Za-z_$]/.test(ch)
+}
+
+function isIdentifierPart(ch: string): boolean {
+  return /[A-Za-z0-9_$]/.test(ch)
+}
+
+function scanString(code: string, start: number, quote: string, def: LanguageDefinition): number {
+  const triple = def.python && (quote === '"' || quote === "'");
+  if (triple &&
+    code.slice(start, start + 3) === quote.repeat(3)) {
+    const closing = code.indexOf(quote.repeat(3), start + 3);
+    return closing >= 0 ? closing + 3 : code.length;
+  }
+
+  let index = start + 1;
+  while (index < code.length) {
+    const ch = code[index];
+    if (ch === '\\') {
+      index += 2;
+      continue;
+    }
+    if (ch === quote) return index + 1;
+    index += 1;
+  }
+  return code.length;
+}
+
+export function tokenizeCode(code: string, language: string): ScanResult[] {
+  const def = LANGUAGE_DEFINITIONS[language] ?? LANGUAGE_DEFINITIONS.javascript
+  const spans: ScanResult[] = []
+  let index = 0
+
+  while (index < code.length) {
+    const ch = code[index];
+
+    // Block comments
+    if (def.blockComments && ch === '/' && code[index + 1] === '*') {
+      const closing = code.indexOf('*/', index + 2);
+      const end = closing >= 0 ? closing + 2 : code.length;
+      spans.push({ from: index, to: end, kind: 'comment' });
+      index = end;
+      continue;
+    }
+
+    // Line comments
+    const lineComment = def.lineComments.find(prefix =>
+      code.startsWith(prefix, index)
+    );
+    if (lineComment) {
+      let end = index + lineComment.length;
+      while (end < code.length && code[end] !== '\n' && code[end] !== '\r') {
+        end += 1;
+      }
+      spans.push({ from: index, to: end, kind: 'comment' });
+      index = end;
+      continue;
+    }
+
+    // String literals
+    if (def.quotes.includes(ch)) {
+      const end = scanString(code, index, ch, def);
+      spans.push({ from: index, to: end, kind: 'literal' });
+      index = end;
+      continue;
+    }
+
+    // Numeric literals
+    const numberMatch = code.slice(index).match(
+      /^(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?|\.\d+)/
+    );
+    if (numberMatch) {
+      const end = index + numberMatch[0].length;
+      spans.push({ from: index, to: end, kind: 'literal' });
+      index = end;
+      continue;
+    }
+
+    // Identifiers
+    if (isIdentifierStart(ch)) {
+      let end = index + 1;
+      while (end < code.length && isIdentifierPart(code[end])) {
+        end += 1;
+      }
+      const token = code.slice(index, end);
+      let kind: SyntaxKind | null = null;
+
+      if (def.literals.has(token)) kind = 'literal';
+      else if (def.keywords.has(token)) kind = 'keyword';
+      else if (def.types.has(token)) kind = 'type';
+
+      if (!kind) {
+        // Classify an identifier as a function name when it is called or
+        // declared immediately before a parenthesis (and Rust macro calls).
+        let next = end;
+        while (next < code.length && /\s/.test(code[next])) next += 1;
+        const nextChar = code[next] ?? '';
+        if (nextChar === '(' || (language === 'rust' && nextChar === '!')) {
+          kind = 'function';
+        }
+      }
+
+      if (kind) {
+        spans.push({ from: index, to: end, kind });
+      }
+      index = end;
+      continue;
+    }
+
+    index += 1;
+  }
+
+  return spans;
+}
+
+/**
+ * Produce absolute token ranges inside the LaTeX document for all supported
+ * source-code environments. Existing blocks are automatically included; the
+ * settings only change palette / language / enabled state.
+ */
+export function collectHighlightSpans(
+  text: string,
+  settings: SourceColorSettings
+): HighlightSpan[] {
+  if (!settings.enabled) return []
+  const spans: HighlightSpan[] = []
+
+  for (const block of findCodeBlocks(text)) {
+    if (!block.content.trim()) continue
+    const language = resolveLanguageForBlock(block, settings)
+    const relative = tokenizeCode(block.content, language)
+    for (const token of relative) {
+      spans.push({
+        from: block.contentStart + token.from,
+        to: block.contentStart + token.to,
+        kind: token.kind,
+      });
+    }
+  }
+  return spans
+}
+
+export const DEFAULT_SETTINGS: SourceColorSettings = {
+  enabled: true,
+  language: 'auto',
+  theme: THEMES[0].id,
+  palette: { ...THEMES[0].palette },
+}
+
+function paletteForTheme(themeId: string): Palette {
+  const theme = THEMES.find(t => t.id === themeId) ?? THEMES[0]
+  return { ...theme.palette }
+}
+
+function normalizeSettings(raw: unknown): SourceColorSettings {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS }
+
+  const source = raw as Partial<SourceColorSettings>
+  const themeId = THEMES.some(t => t.id === source.theme) ? source.theme! : THEMES[0].id;
+  const palette = paletteForTheme(themeId);
+
+  if (source.palette && typeof source.palette === 'object') {
+    for (const kind of SYNTAX_KINDS) {
+      const value = (source.palette as Partial<Palette>)[kind];
+      if (typeof value === 'string' && value.trim()) {
+        palette[kind] = value.trim();
+      }
+    }
+  }
+
+  const language = source.language === 'auto' ||
+    LANGUAGES.includes(source.language ?? '')
+    ? source.language ?? 'auto'
+    : 'auto';
+
+  return {
+    enabled: typeof source.enabled === 'boolean' ? source.enabled : true,
+    language,
+    theme: themeId,
+    palette,
+  };
+}
+
+const STORAGE_KEY = 'overleaf-source-color-settings'
+
+export function readSourceColorSettings(): SourceColorSettings {
+  if (typeof localStorage === 'undefined') return { ...DEFAULT_SETTINGS }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return normalizeSettings(raw ? JSON.parse(raw) : null);
+  } catch {
+    return { ...DEFAULT_SETTINGS }
+  }
+}
+
+export function saveSourceColorSettings(
+  settings: SourceColorSettings
+): SourceColorSettings {
+  const normalized = normalizeSettings(settings);
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+      // localStorage unavailable; keep settings in current editor only.
+    }
+  }
+  applyPaletteVariables(normalized);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('editor:source-color-settings-change'));
+  }
+  return normalized;
+}
+
+export function applyPaletteVariables(settings: SourceColorSettings): void {
+  if (typeof document === 'undefined') return;
+  for (const kind of SYNTAX_KINDS) {
+    document.documentElement.style.setProperty(
+      CSS_VARIABLES[kind],
+      settings.palette[kind]
+    );
+  }
+}
+
+export function themePalette(themeId: string): Palette {
+  return paletteForTheme(themeId);
+}
