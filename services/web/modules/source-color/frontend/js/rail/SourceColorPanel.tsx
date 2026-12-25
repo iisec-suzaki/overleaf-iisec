@@ -5,10 +5,12 @@
  * - 「既存ソースコードブロックに適用」ボタンで、現在開いている .tex の
  *   verbatim／lstlisting ブロックを listings＋escape の色コマンド形式へ書き換える。
  * - 書き換えは CodeMirrorBridge 経由の現在エディタへ dispatch し、通常の
- *   Yjs 同期で保存されます。
+ *   Yjs 同期で保存されます。再適用は冪等（コマンドが増えない）。
  */
 import React, { useState } from 'react'
 import RailPanelHeader from '@/features/ide-react/components/rail/rail-panel-header'
+import OLButton from '@/shared/components/ol/ol-button'
+import OLFormSelect from '@/shared/components/ol/ol-form-select'
 import { getBridgedEditor } from '../../../../local-llm-translation/frontend/js/CodeMirrorBridge'
 import {
   LANGUAGES,
@@ -20,18 +22,29 @@ import {
   themePalette,
   rewriteTexSource,
 } from '../util/source-color'
+import '../../stylesheets/source-color.scss'
 
 const KIND_LABELS: Record<string, string> = {
-  keyword: '予約語・キーワード（紫）',
-  type: 'データ型（青）',
-  function: '関数名（黄土色）',
-  literal: 'リテラル（オレンジ）',
-  comment: 'コメント（緑）',
+  keyword: '予約語・キーワード',
+  type: 'データ型',
+  function: '関数名',
+  literal: 'リテラル',
+  comment: 'コメント',
 }
+
+const PREVIEW_TOKENS: Array<[SyntaxKind, string]> = [
+  ['keyword', 'const'],
+  ['type', 'int'],
+  ['function', 'main()'],
+  ['literal', '"Hello"'],
+  ['comment', '// comment'],
+]
+
+type Status = { text: string; kind: 'idle' | 'success' | 'error' }
 
 export default function SourceColorPanel() {
   const [settings, setSettings] = useState(readSourceColorSettings())
-  const [applyStatus, setApplyStatus] = useState('未適用')
+  const [status, setStatus] = useState<Status>({ text: '未適用', kind: 'idle' })
 
   const update = (next: typeof settings) => {
     const saved = saveSourceColorSettings(next)
@@ -40,48 +53,54 @@ export default function SourceColorPanel() {
 
   const applyToExistingBlocks = () => {
     if (!settings.enabled) {
-      setApplyStatus('配色が無効です。有効にしてから適用してください。')
+      setStatus({ text: '配色が無効です。有効にしてから適用してください。', kind: 'error' })
       return
     }
     const editor = getBridgedEditor()
     if (!editor) {
-      setApplyStatus('現在開いている .tex エディタが見つかりません。')
+      setStatus({ text: '現在開いている .tex エディタが見つかりません。', kind: 'error' })
       return
     }
     const source = editor.view.state.doc.toString()
     const result = rewriteTexSource(source, settings)
     if (result.transformedBlocks === 0) {
-      setApplyStatus('現在の .tex に verbatim／lstlisting ブロックが見つかりません。')
+      setStatus({
+        text: '現在の .tex に verbatim／lstlisting ブロックが見つかりません。',
+        kind: 'error',
+      })
       return
     }
     if (result.text === source) {
-      setApplyStatus(
-        '既存ブロックは既に色コマンド形式です。同じ設定での再適用は追加変更なし（コマンドは増えません）。'
-      )
+      setStatus({
+        text: '既存ブロックは既に色コマンド形式です。同じ設定での再適用は追加変更なし（コマンドは増えません）。',
+        kind: 'idle',
+      })
       return
     }
     editor.view.dispatch({
       changes: { from: 0, to: source.length, insert: result.text },
     })
-    setApplyStatus(
-      `既存 ${result.transformedBlocks} ブロックを適用しました。` +
-      (result.preambleInserted
-        ? ' プリアンブルに listings／xcolor／escapeinside 設定も追加しました。'
-        : '')
-    )
+    setStatus({
+      text:
+        `既存 ${result.transformedBlocks} ブロックを適用しました。` +
+        (result.preambleInserted
+          ? ' プリアンブルに listings／xcolor／escapeinside 設定も追加しました。'
+          : ''),
+      kind: 'success',
+    })
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+    <div className="source-color-panel">
       <RailPanelHeader title="ソースコード配色" />
-      <div style={{ padding: '8px 12px', overflowY: 'auto', flex: 1, minHeight: 0 }}>
-        <div style={{ fontSize: '11px', opacity: 0.75 }}>
-          既存の verbatim／lstlisting ブロックを TeX ソース側で書き換え、
-          各構文要素に <code>\textcolor</code> コマンドを付与します。
+      <div className="source-color-body">
+        <div className="source-color-intro">
+          既存の verbatim／lstlisting ブロックを書き換え、各構文要素へ
+          <code>\textcolor</code> コマンドを付与します（PDF でも色付け）。
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="source-color-card">
+          <div className="source-color-toggle-row">
             <input
               id="source-color-enabled"
               type="checkbox"
@@ -90,18 +109,26 @@ export default function SourceColorPanel() {
                 update({ ...settings, enabled: event.target.checked })
               }
             />
-            <label htmlFor="source-color-enabled">ソースコードの構文色付けを有効にする</label>
+            <label
+              className="source-color-toggle-label"
+              htmlFor="source-color-enabled"
+            >
+              構文色付けを有効にする
+            </label>
           </div>
 
           <div>
-            <label htmlFor="source-color-language">プログラミング言語</label>
-            <select
+            <label className="source-color-field-label" htmlFor="source-color-language">
+              プログラミング言語
+            </label>
+            <OLFormSelect
               id="source-color-language"
+              className="source-color-select"
               value={settings.language}
               onChange={event =>
                 update({ ...settings, language: event.target.value })
               }
-              style={{ marginTop: '4px', width: '100%' }}
+              size="sm"
             >
               <option value="auto">自動判定（lstlisting の language=… を優先）</option>
               {LANGUAGES.map(language => (
@@ -109,13 +136,16 @@ export default function SourceColorPanel() {
                   {LANGUAGE_LABELS[language]}
                 </option>
               ))}
-            </select>
+            </OLFormSelect>
           </div>
 
           <div>
-            <label htmlFor="source-color-theme">配色テーマ（一括適用）</label>
-            <select
+            <label className="source-color-field-label" htmlFor="source-color-theme">
+              配色テーマ（一括適用）
+            </label>
+            <OLFormSelect
               id="source-color-theme"
+              className="source-color-select"
               value={settings.theme}
               onChange={event => {
                 const themeId = event.target.value
@@ -125,23 +155,39 @@ export default function SourceColorPanel() {
                   palette: themePalette(themeId),
                 })
               }}
-              style={{ marginTop: '4px', width: '100%' }}
+              size="sm"
             >
               {THEMES.map(theme => (
                 <option key={theme.id} value={theme.id}>
                   {theme.label}
                 </option>
               ))}
-            </select>
+            </OLFormSelect>
+          </div>
+        </div>
+
+        <div className="source-color-card">
+          <h5 className="source-color-section-title">構文要素ごとの配色</h5>
+
+          <div className="source-color-preview" aria-label="配色プレビュー">
+            {PREVIEW_TOKENS.map(([kind, token]) => (
+              <span
+                key={kind}
+                className="source-color-preview-token"
+                style={{ color: settings.palette[kind] }}
+              >
+                {token}
+              </span>
+            ))}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div>構文要素ごとの配色</div>
+          <div className="source-color-color-list">
             {SYNTAX_KINDS.map(kind => (
-              <div key={kind} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ flex: 1 }}>{KIND_LABELS[kind]}</span>
+              <div key={kind} className="source-color-color-row">
+                <span className="source-color-color-label">{KIND_LABELS[kind]}</span>
                 <input
                   type="color"
+                  className="source-color-color-input"
                   value={settings.palette[kind]}
                   onChange={event =>
                     update({
@@ -149,27 +195,32 @@ export default function SourceColorPanel() {
                       palette: { ...settings.palette, [kind]: event.target.value },
                     })
                   }
-                  aria-label={`${kind} の色`}
+                  aria-label={`${KIND_LABELS[kind]} の色`}
                 />
-                <span style={{ fontSize: '11px', color: settings.palette[kind] }}>
-                  {settings.palette[kind]}
-                </span>
+                <span className="source-color-color-hex">{settings.palette[kind]}</span>
               </div>
             ))}
           </div>
 
-          <div style={{ fontSize: '11px', opacity: 0.7 }}>
+          <div className="source-color-note">
             verbatim は listings に変換されます。lstlisting の
             <code>language=Python</code> 等の指定はグローバル設定より優先します。
           </div>
+        </div>
 
-          <div>
-            <button type="button" onClick={applyToExistingBlocks}>
-              既存ソースコードブロックに適用（現在の .tex を書き換える）
-            </button>
-            <div style={{ fontSize: '11px', opacity: 0.7, marginTop: '4px' }}>
-              {applyStatus}
-            </div>
+        <div className="source-color-card">
+          <h5 className="source-color-section-title">既存ソースコードブロックへの適用</h5>
+          <OLButton
+            variant="primary"
+            size="sm"
+            className="source-color-apply-button"
+            disabled={!settings.enabled}
+            onClick={applyToExistingBlocks}
+          >
+            既存ブロックに適用（現在の .tex を書き換える）
+          </OLButton>
+          <div className={`source-color-status is-${status.kind}`}>
+            {status.text}
           </div>
         </div>
       </div>
