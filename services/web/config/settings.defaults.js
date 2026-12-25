@@ -1255,14 +1255,7 @@ module.exports = {
       ),
     ],
     referenceSearchSetting: [],
-    settingsModalEditorTabSections: [
-      // source-color モジュール（issue #33）: Settings → Editor タブに
-      // 言語・配色テーマ・構文要素別の色設定＋既存ブロックへの適用操作を追加。
-      Path.resolve(
-        __dirname,
-        '../modules/source-color/frontend/js/settings/source-color-settings-section.tsx'
-      ),
-    ],
+    settingsModalEditorTabSections: [],
     settingsModalSpellcheckSections: [],
     editorFloatingMenuActions: [
         Path.resolve(
@@ -1303,6 +1296,12 @@ module.exports = {
       Path.resolve(
         __dirname,
         '../modules/svg-preview/frontend/js/rail/svg-preview-rail-entry.tsx'
+      ),
+      // source-color モジュール由来（2026-12, issue #33）: SVG Preview の下に
+      // ソースコード配色タブを追加。
+      Path.resolve(
+        __dirname,
+        '../modules/source-color/frontend/js/rail/source-color-rail-entry.tsx'
       ),
     ],
     railPopovers: [],

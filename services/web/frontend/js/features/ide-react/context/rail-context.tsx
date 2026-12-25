@@ -37,6 +37,8 @@ export type RailTabKey =
   | 'llm-compliance'
   // 追加（svg-preview モジュール, 2026-12, issue #21）: .svg の安全プレビュータブ。
   | 'svg-preview'
+  // 追加（source-color モジュール, 2026-12, issue #33）: ソースコード配色タブ。
+  | 'source-color'
 
 export type RailModalKey =
   | 'keyboard-shortcuts'
