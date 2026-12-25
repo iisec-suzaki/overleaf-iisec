@@ -54,11 +54,17 @@ export default function SourceColorPanel() {
       setApplyStatus('現在の .tex に verbatim／lstlisting ブロックが見つかりません。')
       return
     }
+    if (result.text === source) {
+      setApplyStatus(
+        '既存ブロックは既に色コマンド形式です。同じ設定での再適用は追加変更なし（コマンドは増えません）。'
+      )
+      return
+    }
     editor.view.dispatch({
       changes: { from: 0, to: source.length, insert: result.text },
     })
     setApplyStatus(
-      `既存 ${result.transformedBlocks} ブロックを書き換えました。` +
+      `既存 ${result.transformedBlocks} ブロックを適用しました。` +
       (result.preambleInserted
         ? ' プリアンブルに listings／xcolor／escapeinside 設定も追加しました。'
         : '')

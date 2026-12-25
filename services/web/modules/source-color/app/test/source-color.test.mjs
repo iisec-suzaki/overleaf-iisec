@@ -222,4 +222,46 @@ test('rewriteTexSource does nothing when disabled or without code blocks', () =>
   assert.equal(disabled.text, source)
 })
 
+test('repeated application is idempotent: no nested or duplicated commands', () => {
+  const source = [
+    '\\documentclass{article}',
+    '\\begin{document}',
+    '\\begin{verbatim}',
+    'const x = 100; // comment',
+    '\\end{verbatim}',
+    '\\end{document}',
+  ].join('\n')
+
+  const first = rewriteTexSource(source, DEFAULT_SETTINGS)
+  const second = rewriteTexSource(first.text, DEFAULT_SETTINGS)
+  assert.equal(second.text, first.text)
+  assert.equal(second.preambleInserted, false)
+  assert.equal(
+    second.text.split('(*@').length,
+    first.text.split('(*@').length
+  )
+})
+
+test('theme change re-colors the same wrappers without increasing command count', () => {
+  const source = [
+    '\\begin{verbatim}',
+    'const x = 100; // comment',
+    '\\end{verbatim}',
+  ].join('\n')
+  const first = rewriteTexSource(source, DEFAULT_SETTINGS)
+  const recolored = rewriteTexSource(first.text, {
+    ...DEFAULT_SETTINGS,
+    theme: 'pastel',
+    palette: themePalette('pastel'),
+  })
+
+  assert.equal(
+    recolored.text.split('(*@').length,
+    first.text.split('(*@').length
+  )
+  assert.ok(recolored.text.includes('(*@\\textcolor[HTML]{8ab4ff}{const}@*)'))
+  assert.ok(!recolored.text.includes('(*@\\textcolor[HTML]{9b5de5}{const}@*)'))
+})
+
+
 

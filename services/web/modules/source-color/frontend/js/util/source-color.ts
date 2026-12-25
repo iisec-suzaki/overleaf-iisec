@@ -632,14 +632,89 @@ export function collectHighlightSpans(
   return spans
 }
 
-const SOURCE_COLOR_PREAMBLE = [
+const SOURCE_COLOR_PREAMBLE_LINES = [
   '\\usepackage{listings}',
   '\\usepackage{xcolor}',
   // escape markers: (*@ ... @*)
   '\\lstset{escapeinside={(*@}{@*)}}',
   // listings' built-in styles are disabled; our escaped commands own the colours.
   '\\lstset{keywordstyle=, commentstyle=, stringstyle=, numberstyle=}',
-].join('\n') + '\n'
+]
+
+export function decodeTexText(escaped: string): string {
+  const macros = [
+    ['\\textdollar{}', '$'],
+    ['\\textbraceleft{}', '{'],
+    ['\\textbraceright{}', '}'],
+    ['\\textbackslash{}', '\\'],
+    ['\\textasciicircum{}', '^'],
+    ['\\textasciitilde{}', '~'],
+  ]
+  let out = ''
+  let i = 0
+  while (i < escaped.length) {
+    const macro = macros.find(([text, replacement]) => escaped.startsWith(text, i))
+    if (macro) {
+      out += macro[1]
+      i += macro[0].length
+      continue
+    }
+    if (escaped[i] === '\\' && i + 1 < escaped.length &&
+      ['%', '_', '#', '&'].includes(escaped[i + 1])) {
+      out += escaped[i + 1]
+      i += 2
+      continue
+    }
+    out += escaped[i]
+    i += 1
+  }
+  return out
+}
+
+/**
+ * Strip our previously emitted escape wrappers, returning the raw source text
+ * so repeated applications re-color the same tokens instead of nesting commands.
+ */
+export function unwrapColoredContent(content: string): string {
+  const prefix = '\\textcolor[HTML]{'
+  let out = ''
+  let cursor = 0
+
+  while (cursor < content.length) {
+    const start = content.indexOf('(*@', cursor)
+    if (start < 0) {
+      out += content.slice(cursor)
+      break
+    }
+    const close = content.indexOf('@*)', start + 3)
+    if (close < 0) {
+      out += content.slice(cursor)
+      break
+    }
+
+    out += content.slice(cursor, start)
+    const inner = content.slice(start + 3, close)
+
+    if (!inner.startsWith(prefix)) {
+      // Keep non-SourceColor escape markers untouched.
+      out += content.slice(start, close + 3)
+      cursor = close + 3
+      continue
+    }
+
+    const hexEnd = inner.indexOf('}', prefix.length)
+    if (hexEnd < 0) {
+      out += content.slice(start, close + 3)
+      cursor = close + 3
+      continue
+    }
+
+    const escapedText = inner.slice(hexEnd + 2, inner.length - 1)
+    out += decodeTexText(escapedText)
+    cursor = close + 3
+  }
+  return out
+}
 
 /**
  * Escape raw source text so it can be placed inside an escaped listings command
@@ -724,9 +799,13 @@ export function rewriteTexSource(
   // Replace blocks from the end backwards so original offsets stay valid.
   for (let i = blocks.length - 1; i >= 0; i -= 1) {
     const block = blocks[i];
-    const language = resolveLanguageForBlock(block, settings)
-    const spans = tokenizeCode(block.content, language)
-    const transformedContent = transformBlockContent(block.content, spans, settings.palette)
+    const rawContent = unwrapColoredContent(block.content)
+    const rawBlock = { ...block, content: rawContent };
+
+    const language = resolveLanguageForBlock(rawBlock, settings)
+    const spans = tokenizeCode(rawContent, language)
+    const transformedContent =
+      transformBlockContent(rawContent, spans, settings.palette)
 
     const originalEndMarker = `\\end{${block.environment}}`
     const endOffset = block.contentEnd + originalEndMarker.length;
@@ -748,16 +827,24 @@ export function rewriteTexSource(
   }
 
   const docBeginIndex = rewritten.indexOf('\\begin{document}');
-  const insertionPoint = docBeginIndex >= 0 ? docBeginIndex : 0;
-  rewritten =
-    rewritten.slice(0, insertionPoint) +
-    SOURCE_COLOR_PREAMBLE +
-    rewritten.slice(insertionPoint);
+  const preambleRegion = docBeginIndex >= 0 ? rewritten.slice(0, docBeginIndex) : rewritten;
+  const missingLines = SOURCE_COLOR_PREAMBLE_LINES.filter(
+    line => !preambleRegion.includes(line)
+  );
+  const preambleInserted = missingLines.length > 0;
+
+  if (preambleInserted) {
+    const insertionPoint = docBeginIndex >= 0 ? docBeginIndex : 0;
+    rewritten =
+      rewritten.slice(0, insertionPoint) +
+      missingLines.join('\n') + '\n' +
+      rewritten.slice(insertionPoint);
+  }
 
   return {
     text: rewritten,
     transformedBlocks: blocks.length,
-    preambleInserted: true,
+    preambleInserted,
   };
 }
 
