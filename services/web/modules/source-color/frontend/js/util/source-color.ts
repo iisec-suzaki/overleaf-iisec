@@ -4,14 +4,27 @@
  * Pure functions for:
  *  - finding verbatim / listings source-code environments in a LaTeX document
  *  - choosing a programming language (explicit option, setting, or auto-detection)
- *  - tokenising code into keyword / type / function / literal / comment ranges
- *  - palette themes and persisted settings
+ *  - tokenising code into keyword / type / function / string / number / constant / comment
+ *  - palette themes, TeX source rewriting (idempotent), and persisted settings
  *
- * The editor extension consumes these functions to render token colours in the
- * source editor and visual editor without transforming the LaTeX source.
+ * Redefined categories (issue #33 option B):
+ *  keyword  = reserved language keywords
+ *  type     = built-in/declared type names
+ *  function = function definitions/calls (not arbitrary identifiers)
+ *  string   = quoted strings, char literals, templates/regex literals
+ *  number   = numeric literals (including language suffixes)
+ *  constant = boolean / null-like constants
+ *  comment  = line/block comments
  */
 
-export type SyntaxKind = 'keyword' | 'type' | 'function' | 'literal' | 'comment'
+export type SyntaxKind =
+  | 'keyword'
+  | 'type'
+  | 'function'
+  | 'string'
+  | 'number'
+  | 'constant'
+  | 'comment'
 
 export type Palette = Record<SyntaxKind, string>
 
@@ -58,7 +71,9 @@ export const SYNTAX_KINDS: SyntaxKind[] = [
   'keyword',
   'type',
   'function',
-  'literal',
+  'string',
+  'number',
+  'constant',
   'comment',
 ]
 
@@ -66,7 +81,9 @@ export const CSS_VARIABLES: Record<SyntaxKind, string> = {
   keyword: '--ol-source-color-keyword',
   type: '--ol-source-color-type',
   function: '--ol-source-color-function',
-  literal: '--ol-source-color-literal',
+  string: '--ol-source-color-string',
+  number: '--ol-source-color-number',
+  constant: '--ol-source-color-constant',
   comment: '--ol-source-color-comment',
 }
 
@@ -78,7 +95,9 @@ export const THEMES = [
       keyword: '#9b5de5',
       type: '#2e86c1',
       function: '#b8860d',
-      literal: '#e56b3c',
+      string: '#e56b3c',
+      number: '#d99a1a',
+      constant: '#d1495b',
       comment: '#4d9f56',
     } satisfies Palette,
   },
@@ -89,7 +108,9 @@ export const THEMES = [
       keyword: '#8ab4ff',
       type: '#5fa8d3',
       function: '#c99a6b',
-      literal: '#ff9d6b',
+      string: '#ff9d6b',
+      number: '#e6c46a',
+      constant: '#d982a6',
       comment: '#6aa84f',
     } satisfies Palette,
   },
@@ -100,7 +121,9 @@ export const THEMES = [
       keyword: '#7c1fb0',
       type: '#1268b3',
       function: '#a66b00',
-      literal: '#dc4e1c',
+      string: '#dc4e1c',
+      number: '#b8860b',
+      constant: '#b3264a',
       comment: '#2f8a46',
     } satisfies Palette,
   },
@@ -111,7 +134,9 @@ export const THEMES = [
       keyword: '#a36e91',
       type: '#3d7fa6',
       function: '#b37d45',
-      literal: '#dd6b4a',
+      string: '#dd6b4a',
+      number: '#c58e2f',
+      constant: '#c15d7a',
       comment: '#6f8f55',
     } satisfies Palette,
   },
@@ -164,11 +189,13 @@ export function normalizeLanguage(value: string | null | undefined): string | nu
 type LanguageDefinition = {
   keywords: Set<string>
   types: Set<string>
-  literals: Set<string>
+  constants: Set<string>
+  rust?: boolean
+  nestedBlockComments?: boolean
+  python: boolean
   lineComments: string[]
   blockComments: boolean
   quotes: string[]
-  python: boolean
 }
 
 const wordSet = (values: string[]) => new Set(values)
@@ -184,10 +211,10 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
     ]),
     types: wordSet([
       'number', 'string', 'boolean', 'void', 'bigint', 'symbol', 'object',
-      'undefined', 'null', 'any', 'unknown', 'never', 'Function', 'Array',
-      'Date', 'Map', 'Set', 'Promise',
+      'any', 'unknown', 'never', 'Function', 'Array', 'Date', 'Map', 'Set',
+      'Promise',
     ]),
-    literals: wordSet([
+    constants: wordSet([
       'true', 'false', 'null', 'undefined', 'NaN', 'Infinity',
     ]),
     lineComments: ['//'],
@@ -207,10 +234,10 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
     ]),
     types: wordSet([
       'number', 'string', 'boolean', 'void', 'bigint', 'symbol', 'object',
-      'undefined', 'null', 'any', 'unknown', 'never', 'Function', 'Array',
-      'Date', 'Map', 'Set', 'Promise',
+      'any', 'unknown', 'never', 'Function', 'Array', 'Date', 'Map', 'Set',
+      'Promise', 'Record', 'Partial', 'Readonly', 'Pick', 'Omit',
     ]),
-    literals: wordSet([
+    constants: wordSet([
       'true', 'false', 'null', 'undefined', 'NaN', 'Infinity',
     ]),
     lineComments: ['//'],
@@ -227,9 +254,9 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
     ]),
     types: wordSet([
       'int', 'str', 'float', 'bool', 'list', 'dict', 'tuple', 'set', 'bytes',
-      'complex', 'object', 'type', 'None',
+      'bytearray', 'frozenset', 'complex', 'object', 'type', 'range', 'memoryview',
     ]),
-    literals: wordSet(['True', 'False', 'None', 'NaN', 'Infinity']),
+    constants: wordSet(['True', 'False', 'None', 'NaN', 'Infinity']),
     lineComments: ['#'],
     blockComments: false,
     quotes: ['"', "'"],
@@ -240,14 +267,15 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
       'auto', 'break', 'case', 'continue', 'default', 'do', 'else', 'extern',
       'for', 'goto', 'if', 'inline', 'register', 'restrict', 'return',
       'sizeof', 'static', 'struct', 'switch', 'typedef', 'union', 'volatile',
-      'while', 'enum', 'const', 'asm', 'sizeof*', 'restrict', 'delete',
+      'while', 'enum', 'const', 'asm', '_Alignas', '_Alignof', '_Atomic',
+      '_Generic', '_Noreturn', '_Static_assert', '_Thread_local',
     ]),
     types: wordSet([
       'int', 'char', 'float', 'double', 'long', 'short', 'bool', 'void',
       'unsigned', 'signed', 'size_t', 'uint8_t', 'uint16_t', 'uint32_t',
       'uint64_t', 'int8_t', 'int16_t', 'int32_t', 'int64_t',
     ]),
-    literals: wordSet(['true', 'false', 'NULL', 'nullptr']),
+    constants: wordSet(['true', 'false', 'NULL', 'nullptr']),
     lineComments: ['//'],
     blockComments: true,
     quotes: ['"', "'"],
@@ -269,7 +297,7 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
       'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t', 'int8_t', 'int16_t',
       'int32_t', 'int64_t',
     ]),
-    literals: wordSet(['true', 'false', 'NULL', 'nullptr']),
+    constants: wordSet(['true', 'false', 'NULL', 'nullptr']),
     lineComments: ['//'],
     blockComments: true,
     quotes: ['"', "'"],
@@ -282,14 +310,15 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
       'volatile', 'transient', 'native', 'return', 'if', 'else', 'for',
       'while', 'do', 'switch', 'case', 'break', 'continue', 'try', 'catch',
       'finally', 'throw', 'new', 'this', 'super', 'instanceof', 'import',
-      'package', 'const', 'assert', 'goto',
+      'package', 'const', 'assert', 'goto', 'record', 'sealed', 'permits',
+      'yield', 'var', 'when',
     ]),
     types: wordSet([
       'boolean', 'byte', 'char', 'short', 'int', 'long', 'float', 'double',
       'void', 'String', 'Object', 'Integer', 'Long', 'Double', 'Float',
       'Boolean', 'Byte', 'Character', 'List', 'Map', 'Set', 'ArrayList',
     ]),
-    literals: wordSet(['true', 'false', 'null']),
+    constants: wordSet(['true', 'false', 'null']),
     lineComments: ['//'],
     blockComments: true,
     quotes: ['"', "'"],
@@ -308,17 +337,19 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
       'f32', 'f64', 'bool', 'char', 'str', 'String', 'Vec', 'Option', 'Result',
       'Box', 'usize', 'isize',
     ]),
-    literals: wordSet(['true', 'false', 'None', 'Some']),
+    constants: wordSet(['true', 'false', 'None']),
     lineComments: ['//'],
     blockComments: true,
     quotes: ['"', "'"],
+    rust: true,
+    nestedBlockComments: true,
     python: false,
   },
   go: {
     keywords: wordSet([
       'package', 'func', 'var', 'const', 'type', 'struct', 'interface',
       'return', 'if', 'else', 'for', 'switch', 'case', 'break', 'continue',
-      'defer', 'go', 'select', 'range', 'chan', 'import', 'map', 'nil',
+      'defer', 'go', 'select', 'range', 'chan', 'import', 'map',
       'fallthrough', 'goto',
     ]),
     types: wordSet([
@@ -326,7 +357,7 @@ const LANGUAGE_DEFINITIONS: Record<string, LanguageDefinition> = {
       'uint32', 'uint64', 'float32', 'float64', 'bool', 'string', 'byte',
       'rune', 'complex64', 'complex128', 'error', 'any',
     ]),
-    literals: wordSet(['true', 'false', 'nil']),
+    constants: wordSet(['true', 'false', 'nil']),
     lineComments: ['//'],
     blockComments: true,
     quotes: ['"', "'"],
@@ -399,7 +430,7 @@ export function detectLanguage(code: string): string {
     for (const word of words) {
       if (def.keywords.has(word)) score += 2
       else if (def.types.has(word)) score += 1
-      else if (def.literals.has(word)) score += 0.5
+      else if (def.constants.has(word)) score += 0.5
     }
 
     for (const [pattern, weight] of AUTO_DETECTION_HINTS[language]) {
@@ -499,8 +530,7 @@ function isIdentifierPart(ch: string): boolean {
 
 function scanString(code: string, start: number, quote: string, def: LanguageDefinition): number {
   const triple = def.python && (quote === '"' || quote === "'");
-  if (triple &&
-    code.slice(start, start + 3) === quote.repeat(3)) {
+  if (triple && code.slice(start, start + 3) === quote.repeat(3)) {
     const closing = code.indexOf(quote.repeat(3), start + 3);
     return closing >= 0 ? closing + 3 : code.length;
   }
@@ -518,18 +548,208 @@ function scanString(code: string, start: number, quote: string, def: LanguageDef
   return code.length;
 }
 
+/** Rust apostrophe: only consume real char literals; lifetimes ('a) stay plain. */
+function scanRustCharLiteral(code: string, start: number): number | null {
+  const next = code[start + 1];
+  if (!next || next === '\n' || next === '\r') return null;
+
+  if (next === '\\') {
+    let i = start + 1;
+    const limit = Math.min(code.length, start + 24);
+    while (i < limit) {
+      const ch = code[i];
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === "'" && i > start + 1) return i + 1;
+      if (ch === '\n' || ch === '\r') return null;
+      i += 1;
+    }
+    return null;
+  }
+
+  if (code[start + 2] === "'") return start + 3;
+  return null;
+}
+
+function scanBlockComment(code: string, start: number, nested: boolean): number {
+  if (!nested) {
+    const close = code.indexOf('*/', start + 2);
+    return close >= 0 ? close + 2 : code.length;
+  }
+  let i = start + 2;
+  let depth = 1;
+  while (i < code.length) {
+    if (code.startsWith('/*', i)) {
+      depth += 1;
+      i += 2;
+    } else if (code.startsWith('*/', i)) {
+      depth -= 1;
+      i += 2;
+      if (depth === 0) return i;
+    } else {
+      i += 1;
+    }
+  }
+  return code.length;
+}
+
+const NUMBER_PATTERN =
+  /^(?:0[xX][0-9a-fA-F](?:_?[0-9a-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|\d(?:_?\d)*(?:\.\d(?:_?\d)*)?(?:[eE][+\-]?\d(?:_?\d)*)?|\.\d(?:_?\d)*(?:[eE][+\-]?\d(?:_?\d)*)?)/
+
+const NUMBER_SUFFIX_PATTERNS: Record<string, RegExp> = {
+  c: /^[uUlLfFdD]+/,
+  cpp: /^[uUlLfFdD]+/,
+  java: /^[lLfFdD]/,
+  javascript: /^n/,
+  typescript: /^n/,
+  python: /^[jJ]/,
+  rust: /^(?:i8|i16|i32|i64|i128|isize|u8|u16|u32|u64|u128|usize|f32|f64)/,
+  go: /^i/,
+}
+
+function scanNumber(code: string, start: number, language: string): number | null {
+  const ch = code[start];
+  if (!/[0-9.]/.test(ch)) return null;
+  if (ch === '.' && !/[0-9]/.test(code[start + 1] ?? '')) return null;
+
+  const match = code.slice(start).match(NUMBER_PATTERN);
+  if (!match) return null;
+
+  let end = start + match[0].length;
+  const suffix = NUMBER_SUFFIX_PATTERNS[language];
+  if (suffix) {
+    const suffixMatch = code.slice(end).match(suffix);
+    if (suffixMatch) end += suffixMatch[0].length;
+  }
+  return end;
+}
+
+const REGEX_PREVIOUS_CHARS = new Set([
+  '=', '(', '[', '{', ',', ';', ':', '!', '?', '|', '&', '+', '-', '*', '%', '<', '>', '~', '^',
+])
+const REGEX_PREVIOUS_KEYWORDS = new Set([
+  'return', 'case', 'throw', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete',
+  'void', 'else', 'do', 'yield', 'await',
+])
+
+function canStartRegex(code: string, index: number): boolean {
+  let i = index - 1;
+  while (i >= 0 && /\s/.test(code[i])) i -= 1;
+  if (i < 0) return true;
+  const ch = code[i];
+  if (REGEX_PREVIOUS_CHARS.has(ch)) return true;
+  if (/[A-Za-z0-9_$]/.test(ch)) {
+    let start = i;
+    while (start >= 0 && /[A-Za-z0-9_$]/.test(code[start])) start -= 1;
+    return REGEX_PREVIOUS_KEYWORDS.has(code.slice(start + 1, i + 1));
+  }
+  return false;
+}
+
+function scanRegexLiteral(code: string, start: number): number | null {
+  let i = start + 1;
+  let inClass = false;
+  while (i < code.length) {
+    const ch = code[i];
+    if (ch === '\n' || ch === '\r') return null;
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === '[') inClass = true;
+    else if (ch === ']') inClass = false;
+    else if (ch === '/' && !inClass) {
+      let end = i + 1;
+      while (end < code.length && /[a-z]/i.test(code[end])) end += 1;
+      return end;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function skipWhitespace(code: string, index: number): number {
+  let i = index;
+  while (i < code.length && /\s/.test(code[i])) i += 1;
+  return i;
+}
+
+/** JS/TS arrow-function binding: `const add = (...) =>` / `const add = x =>`. */
+function isArrowFunctionBinding(code: string, index: number): boolean {
+  let i = skipWhitespace(code, index);
+  if (code[i] !== '=') return false;
+  i = skipWhitespace(code, i + 1);
+
+  if (
+    code.startsWith('async', i) &&
+    !isIdentifierPart(code[i + 5] ?? '')
+  ) {
+    i = skipWhitespace(code, i + 5);
+  }
+
+  if (
+    code.startsWith('function', i) &&
+    !isIdentifierPart(code[i + 8] ?? '')
+  ) {
+    return true;
+  }
+
+  if (code[i] === '(') {
+    let depth = 0;
+    while (i < code.length) {
+      const ch = code[i];
+      if (ch === '(') {
+        depth += 1;
+        i += 1;
+      } else if (ch === ')') {
+        depth -= 1;
+        i += 1;
+        if (depth === 0) break;
+      } else if (ch === '"' || ch === "'" || ch === '`') {
+        const quote = ch;
+        i += 1;
+        while (i < code.length) {
+          if (code[i] === '\\') i += 2;
+          else if (code[i] === quote) { i += 1; break; }
+          else i += 1;
+        }
+      } else {
+        i += 1;
+      }
+    }
+    if (depth !== 0) return false;
+  } else if (isIdentifierStart(code[i] ?? '')) {
+    i += 1;
+    while (i < code.length && isIdentifierPart(code[i])) i += 1;
+  } else {
+    return false;
+  }
+
+  i = skipWhitespace(code, i);
+  return code.startsWith('=>', i);
+}
+
+const TYPE_DECLARATION_KEYWORDS = new Set([
+  'class', 'struct', 'interface', 'enum', 'trait', 'type', 'record',
+])
+const FUNCTION_DEFINITION_KEYWORDS = new Set(['function', 'def', 'fn', 'func'])
+const ARROW_BINDING_KEYWORDS = new Set(['const', 'let', 'var'])
+const NEW_TYPE_LANGUAGES = new Set(['javascript', 'typescript', 'java', 'cpp'])
+
 export function tokenizeCode(code: string, language: string): ScanResult[] {
   const def = LANGUAGE_DEFINITIONS[language] ?? LANGUAGE_DEFINITIONS.javascript
   const spans: ScanResult[] = []
   let index = 0
+  let lastToken: { value: string; kind: SyntaxKind | null } | null = null
 
   while (index < code.length) {
     const ch = code[index];
 
-    // Block comments
+    // Block comments (Rust supports nested /* */)
     if (def.blockComments && ch === '/' && code[index + 1] === '*') {
-      const closing = code.indexOf('*/', index + 2);
-      const end = closing >= 0 ? closing + 2 : code.length;
+      const end = scanBlockComment(code, index, Boolean(def.nestedBlockComments));
       spans.push({ from: index, to: end, kind: 'comment' });
       index = end;
       continue;
@@ -549,22 +769,40 @@ export function tokenizeCode(code: string, language: string): ScanResult[] {
       continue;
     }
 
-    // String literals
+    // String / char literals
     if (def.quotes.includes(ch)) {
-      const end = scanString(code, index, ch, def);
-      spans.push({ from: index, to: end, kind: 'literal' });
-      index = end;
-      continue;
+      let end: number | null;
+      if (def.rust && ch === "'") {
+        end = scanRustCharLiteral(code, index);
+      } else {
+        end = scanString(code, index, ch, def);
+      }
+      if (end != null) {
+        spans.push({ from: index, to: end, kind: 'string' });
+        index = end;
+        continue;
+      }
     }
 
-    // Numeric literals
-    const numberMatch = code.slice(index).match(
-      /^(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?|\.\d+)/
-    );
-    if (numberMatch) {
-      const end = index + numberMatch[0].length;
-      spans.push({ from: index, to: end, kind: 'literal' });
-      index = end;
+    // JavaScript/TypeScript regex literal (not division slash)
+    if (
+      (language === 'javascript' || language === 'typescript') &&
+      ch === '/' &&
+      canStartRegex(code, index)
+    ) {
+      const end = scanRegexLiteral(code, index);
+      if (end != null) {
+        spans.push({ from: index, to: end, kind: 'string' });
+        index = end;
+        continue;
+      }
+    }
+
+    // Numeric literal including language-specific suffix
+    const numEnd = scanNumber(code, index, language);
+    if (numEnd != null) {
+      spans.push({ from: index, to: numEnd, kind: 'number' });
+      index = numEnd;
       continue;
     }
 
@@ -577,24 +815,42 @@ export function tokenizeCode(code: string, language: string): ScanResult[] {
       const token = code.slice(index, end);
       let kind: SyntaxKind | null = null;
 
-      if (def.literals.has(token)) kind = 'literal';
+      if (def.constants.has(token)) kind = 'constant';
       else if (def.keywords.has(token)) kind = 'keyword';
       else if (def.types.has(token)) kind = 'type';
 
       if (!kind) {
-        // Classify an identifier as a function name when it is called or
-        // declared immediately before a parenthesis (and Rust macro calls).
-        let next = end;
-        while (next < code.length && /\s/.test(code[next])) next += 1;
-        const nextChar = code[next] ?? '';
-        if (nextChar === '(' || (language === 'rust' && nextChar === '!')) {
-          kind = 'function';
+        if (
+          lastToken?.kind === 'keyword' &&
+          (lastToken.value === 'new' && NEW_TYPE_LANGUAGES.has(language) ||
+            TYPE_DECLARATION_KEYWORDS.has(lastToken.value))
+        ) {
+          kind = 'type';
+        } else {
+          const next = skipWhitespace(code, end);
+          const nextChar = code[next] ?? '';
+          const arrowBinding =
+            (language === 'javascript' || language === 'typescript') &&
+            lastToken?.kind === 'keyword' &&
+            ARROW_BINDING_KEYWORDS.has(lastToken.value) &&
+            isArrowFunctionBinding(code, end);
+
+          if (
+            arrowBinding ||
+            (lastToken?.kind === 'keyword' &&
+              FUNCTION_DEFINITION_KEYWORDS.has(lastToken.value)) ||
+            nextChar === '(' ||
+            (def.rust && nextChar === '!')
+          ) {
+            kind = 'function';
+          }
         }
       }
 
       if (kind) {
         spans.push({ from: index, to: end, kind });
       }
+      lastToken = { value: token, kind };
       index = end;
       continue;
     }

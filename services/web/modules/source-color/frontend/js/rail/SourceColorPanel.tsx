@@ -24,11 +24,13 @@ import {
 } from '../util/source-color'
 import '../../stylesheets/source-color.scss'
 
-const KIND_LABELS: Record<string, string> = {
+const KIND_LABELS: Record<SyntaxKind, string> = {
   keyword: '予約語・キーワード',
-  type: 'データ型',
-  function: '関数名',
-  literal: 'リテラル',
+  type: '型名',
+  function: '関数定義・呼び出し',
+  string: '文字列・正規表現',
+  number: '数値',
+  constant: '真偽値・定数',
   comment: 'コメント',
 }
 
@@ -36,7 +38,9 @@ const PREVIEW_TOKENS: Array<[SyntaxKind, string]> = [
   ['keyword', 'const'],
   ['type', 'int'],
   ['function', 'main()'],
-  ['literal', '"Hello"'],
+  ['string', '"Hello"'],
+  ['number', '100'],
+  ['constant', 'true'],
   ['comment', '// comment'],
 ]
 

@@ -41,7 +41,7 @@ test('findCodeBlocks finds verbatim and lstlisting environments', () => {
   assert.equal(blocks[2].environment, 'Verbatim')
 })
 
-test('tokenizeCode classifies JS keywords, types, functions, literals and comments', () => {
+test('tokenizeCode classifies JS keywords, types, functions, strings, numbers, constants and comments', () => {
   const code = [
     'const count = 100;',
     'async function main(name: string) {',
@@ -61,9 +61,9 @@ test('tokenizeCode classifies JS keywords, types, functions, literals and commen
   assert.ok(byKind('type').includes('string'))
   assert.ok(byKind('function').includes('main'))
   assert.ok(byKind('function').includes('log'))
-  assert.ok(byKind('literal').includes('100'))
-  assert.ok(byKind('literal').includes('"Hello"'))
-  assert.ok(byKind('literal').includes('true'))
+  assert.ok(byKind('number').includes('100'))
+  assert.ok(byKind('string').includes('"Hello"'))
+  assert.ok(byKind('constant').includes('true'))
   assert.ok(byKind('comment').includes('// comment'))
 })
 
@@ -81,8 +81,8 @@ test('tokenizeCode handles Python comments, strings and def names', () => {
   assert.ok(byKind('keyword').includes('return'))
   assert.ok(byKind('function').includes('greet'))
   assert.ok(byKind('function').includes('print'))
-  assert.ok(byKind('literal').includes('"Hello"'))
-  assert.ok(byKind('literal').includes('True'))
+  assert.ok(byKind('string').includes('"Hello"'))
+  assert.ok(byKind('constant').includes('True'))
   assert.ok(byKind('comment').includes('# greet'))
 })
 
@@ -96,7 +96,63 @@ test('tokenizeCode handles C++ block comments and types', () => {
   assert.ok(byKind('type').includes('int'))
   assert.ok(byKind('keyword').includes('return'))
   assert.ok(byKind('function').includes('main'))
-  assert.ok(byKind('literal').includes('0'))
+  assert.ok(byKind('number').includes('0'))
+})
+
+test('option B boundaries: arrow functions, type declarations, new/class names', () => {
+  const js = 'const add = (a, b) => a + b; const x = 1; class Demo {} new Foo(); function bar() {}'
+  const spans = tokenizeCode(js, 'javascript')
+  const byKind = (kind) =>
+    spans.filter(span => span.kind === kind).map(span => js.slice(span.from, span.to))
+
+  assert.ok(byKind('function').includes('add'))
+  assert.ok(byKind('function').includes('bar'))
+  assert.ok(!byKind('function').includes('x'))
+  assert.ok(byKind('type').includes('Demo'))
+  assert.ok(byKind('type').includes('Foo'))
+  assert.ok(!byKind('function').includes('Foo'))
+
+  const cFunctionPointer = 'int (*fp)(int x) { return 0; }'
+  const cSpans = tokenizeCode(cFunctionPointer, 'c')
+  assert.equal(cSpans.filter(s => s.kind === 'function').length, 0)
+  assert.ok(cSpans.filter(s => s.kind === 'type').length >= 2)
+})
+
+test('option B lexer fixes: Rust lifetimes/chars/nested comments, JS regex/templates, numeric suffixes', () => {
+  const rust = "fn foo<'a>(x: &'a str) -> &'a str { x }"
+  const rustSpans = tokenizeCode(rust, 'rust')
+  assert.ok(rustSpans.some(s => s.kind === 'keyword' && rust.slice(s.from, s.to) === 'fn'))
+  assert.ok(rustSpans.some(s => s.kind === 'function' && rust.slice(s.from, s.to) === 'foo'))
+  assert.equal(rustSpans.filter(s => s.kind === 'string').length, 0)
+
+  const rustMisc = "let c = 'x'; /* outer /* inner */ still outer */"
+  const rusty = tokenizeCode(rustMisc, 'rust')
+  assert.ok(rusty.some(s => s.kind === 'string' && rustMisc.slice(s.from, s.to) === "'x'"))
+  assert.ok(rusty.some(s => s.kind === 'comment' &&
+    rustMisc.slice(s.from, s.to) === '/* outer /* inner */ still outer */'))
+
+  const js = 'const r = /foo\\/bar/g; // c\nconst s = `hello ${name}`;\nconst n = 100n;'
+  const jsSpans = tokenizeCode(js, 'javascript')
+  assert.ok(jsSpans.some(s => s.kind === 'string' && js.slice(s.from, s.to) === '/foo\\/bar/g'))
+  assert.ok(jsSpans.some(s => s.kind === 'string' &&
+    js.slice(s.from, s.to) === '`hello ${name}`'))
+  assert.ok(jsSpans.some(s => s.kind === 'comment' && js.slice(s.from, s.to) === '// c'))
+  assert.ok(jsSpans.some(s => s.kind === 'number' && js.slice(s.from, s.to) === '100n'))
+
+  const cCode = 'long x = 100L;'
+  assert.ok(tokenizeCode(cCode, 'c').some(s => s.kind === 'number' && cCode.slice(s.from, s.to) === '100L'))
+  const rustNum = 'let x: u8 = 1u8;'
+  assert.ok(tokenizeCode(rustNum, 'rust').some(s => s.kind === 'number' && rustNum.slice(s.from, s.to) === '1u8'))
+  const pyNum = 'z = 1j'
+  assert.ok(tokenizeCode(pyNum, 'python').some(s => s.kind === 'number' && pyNum.slice(s.from, s.to) === '1j'))
+})
+
+test('Python docstrings are strings (not comments)', () => {
+  const code = '"""doc"""\n# comment\nx = "hi"'
+  const spans = tokenizeCode(code, 'python')
+  assert.ok(spans.some(s => s.kind === 'string' && code.slice(s.from, s.to) === '"""doc"""'))
+  assert.ok(spans.some(s => s.kind === 'string' && code.slice(s.from, s.to) === '"hi"'))
+  assert.ok(spans.some(s => s.kind === 'comment' && code.slice(s.from, s.to) === '# comment'))
 })
 
 test('detectLanguage chooses JavaScript, Python, C, C++ and Go', () => {
@@ -151,7 +207,9 @@ test('theme and palette configuration are coherent', () => {
   assert.equal(standard.keyword, THEMES[0].palette.keyword)
   assert.equal(standard.type, THEMES[0].palette.type)
   assert.equal(standard.function, THEMES[0].palette.function)
-  assert.equal(standard.literal, THEMES[0].palette.literal)
+  assert.equal(standard.string, THEMES[0].palette.string)
+  assert.equal(standard.number, THEMES[0].palette.number)
+  assert.equal(standard.constant, THEMES[0].palette.constant)
   assert.equal(standard.comment, THEMES[0].palette.comment)
   assert.equal(CSS_VARIABLES.keyword, '--ol-source-color-keyword')
 })
@@ -184,7 +242,7 @@ test('rewriteTexSource converts verbatim to lstlisting and emits per-token textc
   assert.ok(result.text.includes('\\begin{lstlisting}'))
   assert.ok(result.text.includes('\\end{lstlisting}'))
   assert.ok(result.text.includes('(*@\\textcolor[HTML]{9b5de5}{const}@*)'))
-  assert.ok(result.text.includes('(*@\\textcolor[HTML]{e56b3c}{100}@*)'))
+  assert.ok(result.text.includes('(*@\\textcolor[HTML]{d99a1a}{100}@*)'))
   assert.ok(result.text.includes('(*@\\textcolor[HTML]{4d9f56}{// comment}@*)'))
   assert.ok(result.text.indexOf('\\usepackage{listings}') < result.text.indexOf('\\begin{document}'))
 })
