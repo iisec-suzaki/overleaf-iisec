@@ -9,6 +9,7 @@ import {
   detectLanguage,
   collectHighlightSpans,
   rewriteTexSource,
+  removeSourceColor,
   escapeTexText,
   DEFAULT_SETTINGS,
   LANGUAGES,
@@ -298,6 +299,49 @@ test('repeated application is idempotent: no nested or duplicated commands', () 
     second.text.split('(*@').length,
     first.text.split('(*@').length
   )
+})
+
+test('removeSourceColor round-trips verbatim: removes colors, preamble and marker', () => {
+  const source = [
+    '\\documentclass{article}',
+    '\\begin{document}',
+    '\\begin{verbatim}',
+    'const x = 100; // comment',
+    '\\end{verbatim}',
+    '\\end{document}',
+  ].join('\n')
+
+  const applied = rewriteTexSource(source, DEFAULT_SETTINGS)
+  assert.ok(applied.text.includes('% source-color: orig-env=verbatim'))
+  const removed = removeSourceColor(applied.text)
+  assert.equal(removed.text, source)
+  assert.equal(removed.removedBlocks, 1)
+  assert.equal(removed.preambleRemoved, true)
+  assert.ok(!removed.text.includes('\\textcolor'))
+  assert.ok(!removed.text.includes('\\usepackage{xcolor}'))
+  assert.ok(!removed.text.includes('\\lstset{escapeinside='))
+  assert.ok(!removed.text.includes('source-color: orig-env='))
+})
+
+test('removeSourceColor keeps original lstlisting and existing preamble packages', () => {
+  const source = [
+    '\\documentclass{article}',
+    '\\usepackage{listings}',
+    '\\begin{document}',
+    '\\begin{lstlisting}[language=Python]',
+    'def greet(name: str):',
+    '    print("Hi")  # comment',
+    '\\end{lstlisting}',
+    '\\end{document}',
+  ].join('\n')
+
+  const applied = rewriteTexSource(source, DEFAULT_SETTINGS)
+  assert.ok(applied.text.includes('\\begin{lstlisting}[language=Python]'))
+  const removed = removeSourceColor(applied.text)
+  assert.equal(removed.text, source)
+  assert.equal(removed.removedBlocks, 1)
+  assert.equal(removed.preambleRemoved, true)
+  assert.equal(removeSourceColor(removed.text).removedBlocks, 0)
 })
 
 test('theme change re-colors the same wrappers without increasing command count', () => {

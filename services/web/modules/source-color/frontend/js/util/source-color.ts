@@ -51,6 +51,12 @@ export type RewriteResult = {
   preambleInserted: boolean
 }
 
+export type RemoveResult = {
+  text: string
+  removedBlocks: number
+  preambleRemoved: boolean
+}
+
 export type TokenSpan = {
   from: number
   to: number
@@ -896,6 +902,8 @@ const SOURCE_COLOR_PREAMBLE_LINES = [
   // listings' built-in styles are disabled; our escaped commands own the colours.
   '\\lstset{keywordstyle=, commentstyle=, stringstyle=, numberstyle=}',
 ]
+const PREAMBLE_BEGIN_MARKER = '% source-color: preamble-begin\n'
+const PREAMBLE_END_MARKER = '% source-color: preamble-end\n'
 
 export function decodeTexText(escaped: string): string {
   const macros = [
@@ -1067,11 +1075,12 @@ export function rewriteTexSource(
     const endOffset = block.contentEnd + originalEndMarker.length;
 
     // Preserve an existing lstlisting begin (including its optional argument);
-    // convert verbatim-like environments to lstlisting.
+    // convert verbatim-like environments to lstlisting and record the original
+    // environment in a tiny comment so "色を消す" can restore it.
     const newBegin =
       block.environment === 'lstlisting'
         ? text.slice(block.beginStart, block.contentStart)
-        : '\\begin{lstlisting}';
+        : `% source-color: orig-env=${block.environment}\n\\begin{lstlisting}`;
 
     const replacement =
       newBegin + transformedContent + '\\end{lstlisting}';
@@ -1091,9 +1100,13 @@ export function rewriteTexSource(
 
   if (preambleInserted) {
     const insertionPoint = docBeginIndex >= 0 ? docBeginIndex : 0;
+    const preambleBlock =
+      PREAMBLE_BEGIN_MARKER +
+      missingLines.join('\n') + '\n' +
+      PREAMBLE_END_MARKER;
     rewritten =
       rewritten.slice(0, insertionPoint) +
-      missingLines.join('\n') + '\n' +
+      preambleBlock +
       rewritten.slice(insertionPoint);
   }
 
@@ -1102,6 +1115,91 @@ export function rewriteTexSource(
     transformedBlocks: blocks.length,
     preambleInserted,
   };
+}
+
+const ORIGINAL_ENV_MARKER_RE = /% source-color: orig-env=([A-Za-z*]+)\n$/
+
+function stripTrailingPreambleLines(text: string): { text: string; removed: boolean } {
+  const docBeginIndex = text.indexOf('\\begin{document}');
+  if (docBeginIndex < 0) return { text, removed: false };
+
+  let prefix = text.slice(0, docBeginIndex);
+  const markerPattern = /% source-color: preamble-begin\n[\s\S]*?% source-color: preamble-end\n/;
+  if (markerPattern.test(prefix)) {
+    prefix = prefix.replace(markerPattern, '');
+    return { text: prefix + text.slice(docBeginIndex), removed: true };
+  }
+
+  let removed = false;
+
+  while (true) {
+    let end = prefix.length;
+    while (end > 0 && prefix[end - 1] === '\n') end -= 1;
+    if (end === 0) break;
+    const newline = prefix.lastIndexOf('\n', end - 1);
+    const start = newline >= 0 ? newline + 1 : 0;
+    const line = prefix.slice(start, end);
+    if (!SOURCE_COLOR_PREAMBLE_LINES.includes(line)) break;
+    prefix = prefix.slice(0, start);
+    removed = true;
+  }
+
+  return { text: prefix + text.slice(docBeginIndex), removed };
+}
+
+/**
+ * Remove SourceColor additions:
+ *  - unwrap every `(*@\textcolor[HTML]{...}{...}@*)` back to raw source text
+ *  - restore verbatim-like environments recorded by the apply marker
+ *  - strip trailing preamble lines (`\usepackage{listings}` / `xcolor` / `lstset`)
+ *    that were appended immediately before `\begin{document}`.
+ */
+export function removeSourceColor(text: string): RemoveResult {
+  let result = text
+  const blocks = findCodeBlocks(text)
+  let removedBlocks = 0
+
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i];
+    const before = text.slice(0, block.beginStart);
+    const markerMatch = before.match(ORIGINAL_ENV_MARKER_RE);
+    const rawContent = unwrapColoredContent(block.content);
+    const changed = rawContent !== block.content;
+
+    if (!changed && !markerMatch) continue;
+
+    const originalEndMarker = `\\end{${block.environment}}`
+    const endOffset = block.contentEnd + originalEndMarker.length;
+
+    if (markerMatch) {
+      const originalEnvironment = markerMatch[1];
+      const markerStart = block.beginStart - markerMatch[0].length;
+      const replacement =
+        `\\begin{${originalEnvironment}}` +
+        rawContent +
+        `\\end{${originalEnvironment}}`;
+      result =
+        result.slice(0, markerStart) +
+        replacement +
+        result.slice(endOffset);
+    } else {
+      const preservedBegin = text.slice(block.beginStart, block.contentStart);
+      const replacement =
+        preservedBegin + rawContent + `\\end{${block.environment}}`;
+      result =
+        result.slice(0, block.beginStart) +
+        replacement +
+        result.slice(endOffset);
+    }
+    removedBlocks += 1
+  }
+
+  const stripped = stripTrailingPreambleLines(result)
+  return {
+    text: stripped.text,
+    removedBlocks,
+    preambleRemoved: stripped.removed,
+  }
 }
 
 export const DEFAULT_SETTINGS: SourceColorSettings = {

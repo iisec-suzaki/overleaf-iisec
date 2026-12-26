@@ -21,6 +21,7 @@ import {
   saveSourceColorSettings,
   themePalette,
   rewriteTexSource,
+  removeSourceColor,
 } from '../util/source-color'
 import '../../stylesheets/source-color.scss'
 
@@ -90,6 +91,37 @@ export default function SourceColorPanel() {
         (result.preambleInserted
           ? ' プリアンブルに listings／xcolor／escapeinside 設定も追加しました。'
           : ''),
+      kind: 'success',
+    })
+  }
+
+  const removeColors = () => {
+    const editor = getBridgedEditor()
+    if (!editor) {
+      setStatus({ text: '現在開いている .tex エディタが見つかりません。', kind: 'error' })
+      return
+    }
+    const source = editor.view.state.doc.toString()
+    const result = removeSourceColor(source)
+    if (result.removedBlocks === 0 && !result.preambleRemoved) {
+      setStatus({
+        text: '消せる色コマンド／追加プリアンブルが見つかりません。',
+        kind: 'idle',
+      })
+      return
+    }
+    if (result.text === source) {
+      setStatus({ text: '既に追加分はありません（変更なし）。', kind: 'idle' })
+      return
+    }
+    editor.view.dispatch({
+      changes: { from: 0, to: source.length, insert: result.text },
+    })
+    setStatus({
+      text:
+        `色を消しました（${result.removedBlocks} ブロックの色コマンドを削除` +
+        (result.preambleRemoved ? '、追加プリアンブルも削除' : '') +
+        '）。',
       kind: 'success',
     })
   }
@@ -214,15 +246,28 @@ export default function SourceColorPanel() {
 
         <div className="source-color-card">
           <h5 className="source-color-section-title">既存ソースコードブロックへの適用</h5>
-          <OLButton
-            variant="primary"
-            size="sm"
-            className="source-color-apply-button"
-            disabled={!settings.enabled}
-            onClick={applyToExistingBlocks}
-          >
-            既存ブロックに適用（現在の .tex を書き換える）
-          </OLButton>
+          <div className="source-color-actions">
+            <OLButton
+              variant="primary"
+              size="sm"
+              className="source-color-action-button"
+              disabled={!settings.enabled}
+              onClick={applyToExistingBlocks}
+            >
+              既存ブロックに適用
+            </OLButton>
+            <OLButton
+              variant="secondary"
+              size="sm"
+              className="source-color-action-button"
+              onClick={removeColors}
+            >
+              色を消す（追加分を削除）
+            </OLButton>
+          </div>
+          <div className="source-color-note">
+            適用は現在の .tex を書き換えます。色を消すと色コマンドと追加プリアンブルを削除し、元の環境へ戻します。
+          </div>
           <div className={`source-color-status is-${status.kind}`}>
             {status.text}
           </div>
