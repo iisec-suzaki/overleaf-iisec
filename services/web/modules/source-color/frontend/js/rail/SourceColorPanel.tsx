@@ -89,7 +89,7 @@ export default function SourceColorPanel() {
       text:
         `既存 ${result.transformedBlocks} ブロックを適用しました。` +
         (result.preambleInserted
-          ? ' プリアンブルに listings／xcolor／escapeinside 設定も追加しました。'
+          ? ' プリアンブルに不足していた listings／xcolor／lstset 設定を追加しました。'
           : ''),
       kind: 'success',
     })
@@ -120,7 +120,7 @@ export default function SourceColorPanel() {
     setStatus({
       text:
         `色を消しました（${result.removedBlocks} ブロックの色コマンドを削除` +
-        (result.preambleRemoved ? '、追加プリアンブルも削除' : '') +
+        (result.preambleRemoved ? '、追加 lstset 設定を削除（\\usepackage は保持）' : '') +
         '）。',
       kind: 'success',
     })
@@ -266,7 +266,7 @@ export default function SourceColorPanel() {
             </OLButton>
           </div>
           <div className="source-color-note">
-            適用は現在の .tex を書き換えます。色を消すと色コマンドと追加プリアンブルを削除し、元の環境へ戻します。
+            適用は現在の .tex を書き換えます。色を消すと色コマンドと追加 lstset 設定を削除して元環境へ戻します。\usepackage は不足時に追加し、その後は保持します。
           </div>
           <div className={`source-color-status is-${status.kind}`}>
             {status.text}

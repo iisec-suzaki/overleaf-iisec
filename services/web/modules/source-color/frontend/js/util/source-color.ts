@@ -894,9 +894,11 @@ export function collectHighlightSpans(
   return spans
 }
 
-const SOURCE_COLOR_PREAMBLE_LINES = [
+const PACKAGE_PREAMBLE_LINES = [
   '\\usepackage{listings}',
   '\\usepackage{xcolor}',
+]
+const CONFIG_PREAMBLE_LINES = [
   // escape markers: (*@ ... @*)
   '\\lstset{escapeinside={(*@}{@*)}}',
   // listings' built-in styles are disabled; our escaped commands own the colours.
@@ -1093,17 +1095,29 @@ export function rewriteTexSource(
 
   const docBeginIndex = rewritten.indexOf('\\begin{document}');
   const preambleRegion = docBeginIndex >= 0 ? rewritten.slice(0, docBeginIndex) : rewritten;
-  const missingLines = SOURCE_COLOR_PREAMBLE_LINES.filter(
+  // Packages are persistent: add them only when missing and never remove or
+  // duplicate them on later apply/remove operations.
+  const missingPackages = PACKAGE_PREAMBLE_LINES.filter(
     line => !preambleRegion.includes(line)
   );
-  const preambleInserted = missingLines.length > 0;
+  // lstset config is added/removed with the colour commands.
+  const missingConfig = CONFIG_PREAMBLE_LINES.filter(
+    line => !preambleRegion.includes(line)
+  );
+  const preambleInserted = missingPackages.length > 0 || missingConfig.length > 0;
 
   if (preambleInserted) {
     const insertionPoint = docBeginIndex >= 0 ? docBeginIndex : 0;
-    const preambleBlock =
-      PREAMBLE_BEGIN_MARKER +
-      missingLines.join('\n') + '\n' +
-      PREAMBLE_END_MARKER;
+    let preambleBlock = '';
+    if (missingPackages.length > 0) {
+      preambleBlock += missingPackages.join('\n') + '\n';
+    }
+    if (missingConfig.length > 0) {
+      preambleBlock +=
+        PREAMBLE_BEGIN_MARKER +
+        missingConfig.join('\n') + '\n' +
+        PREAMBLE_END_MARKER;
+    }
     rewritten =
       rewritten.slice(0, insertionPoint) +
       preambleBlock +
@@ -1124,9 +1138,15 @@ function stripTrailingPreambleLines(text: string): { text: string; removed: bool
   if (docBeginIndex < 0) return { text, removed: false };
 
   let prefix = text.slice(0, docBeginIndex);
-  const markerPattern = /% source-color: preamble-begin\n[\s\S]*?% source-color: preamble-end\n/;
+  const markerPattern = /% source-color: preamble-begin\n([\s\S]*?)% source-color: preamble-end\n/;
   if (markerPattern.test(prefix)) {
-    prefix = prefix.replace(markerPattern, '');
+    // Preserve persistent \usepackage lines; remove only lstset config and markers.
+    prefix = prefix.replace(markerPattern, (_match, inner: string) => {
+      const kept = inner
+        .split('\n')
+        .filter(line => PACKAGE_PREAMBLE_LINES.includes(line.trim()));
+      return kept.length ? kept.join('\n') + '\n' : '';
+    });
     return { text: prefix + text.slice(docBeginIndex), removed: true };
   }
 
@@ -1139,7 +1159,9 @@ function stripTrailingPreambleLines(text: string): { text: string; removed: bool
     const newline = prefix.lastIndexOf('\n', end - 1);
     const start = newline >= 0 ? newline + 1 : 0;
     const line = prefix.slice(start, end);
-    if (!SOURCE_COLOR_PREAMBLE_LINES.includes(line)) break;
+    // \usepackage additions are persistent; stop at packages.
+    if (PACKAGE_PREAMBLE_LINES.includes(line)) break;
+    if (!CONFIG_PREAMBLE_LINES.includes(line)) break;
     prefix = prefix.slice(0, start);
     removed = true;
   }

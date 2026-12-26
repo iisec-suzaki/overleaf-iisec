@@ -32,11 +32,14 @@ TeX ソース側を書き換えて、verbatim／lstlisting ブロック内のソ
   `[language=...]` 引数を保持する。変換時は元環境を
   `% source-color: orig-env=<environment>` の直前行に記録し、「色を消す」で
   `verbatim` 等へ戻せるようにする。
-- プリアンブル追加分は `% source-color: preamble-begin` 〜 `preamble-end` の
-  コメントで囲み、追加した行だけを判別できるようにする。
+- `\usepackage{listings}` と `\usepackage{xcolor}` は **永続追加**。適用時に
+  プリアンブルに無ければ追加し、以後の再適用・色消しでは触らない（重複追加も
+  削除もしない）。元から存在する場合はそのまま。
+- `\lstset{escapeinside...}` / `\lstset{keywordstyle...}` の追加分は
+  `% source-color: preamble-begin` 〜 `preamble-end` のコメントで囲み、
+  色を消すときにこの設定行とマーカーだけを削除する。
 - 「色を消す（追加分を削除）」は色コマンドを剥がして生ソースへ戻し、記録した
-  元環境を復元し、マーカー間の追加プリアンブルを削除する（元から存在した
-  `listings` 等のパッケージ行は保持。旧版のマーカーなし追加分は末尾から除去）。
+  元環境を復元する。`\usepackage` 行は保持する。
 - 各トークンは listings の escape マーカーで囲み、
   `(*@\textcolor[HTML]{色}{トークン}@*)` を挿入する。
 - 再適用は既存の escape コマンドを剥がして再色付けするため、コマンドが

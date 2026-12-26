@@ -314,13 +314,24 @@ test('removeSourceColor round-trips verbatim: removes colors, preamble and marke
   const applied = rewriteTexSource(source, DEFAULT_SETTINGS)
   assert.ok(applied.text.includes('% source-color: orig-env=verbatim'))
   const removed = removeSourceColor(applied.text)
-  assert.equal(removed.text, source)
+  const expectedWithoutColors = source.replace(
+    '\\begin{document}',
+    '\\usepackage{listings}\n\\usepackage{xcolor}\n\\begin{document}'
+  )
+  assert.equal(removed.text, expectedWithoutColors)
   assert.equal(removed.removedBlocks, 1)
   assert.equal(removed.preambleRemoved, true)
   assert.ok(!removed.text.includes('\\textcolor'))
-  assert.ok(!removed.text.includes('\\usepackage{xcolor}'))
+  // Packages are persistent: they remain after colour removal.
+  assert.ok(removed.text.includes('\\usepackage{listings}'))
+  assert.ok(removed.text.includes('\\usepackage{xcolor}'))
   assert.ok(!removed.text.includes('\\lstset{escapeinside='))
   assert.ok(!removed.text.includes('source-color: orig-env='))
+  assert.ok(!removed.text.includes('preamble-begin'))
+  // Re-applying after colour removal does not duplicate packages.
+  const reapplied = rewriteTexSource(removed.text, DEFAULT_SETTINGS)
+  assert.equal((reapplied.text.match(/\\usepackage\{listings\}/g) ?? []).length, 1)
+  assert.equal((reapplied.text.match(/\\usepackage\{xcolor\}/g) ?? []).length, 1)
 })
 
 test('removeSourceColor keeps original lstlisting and existing preamble packages', () => {
@@ -338,9 +349,15 @@ test('removeSourceColor keeps original lstlisting and existing preamble packages
   const applied = rewriteTexSource(source, DEFAULT_SETTINGS)
   assert.ok(applied.text.includes('\\begin{lstlisting}[language=Python]'))
   const removed = removeSourceColor(applied.text)
-  assert.equal(removed.text, source)
+  const expectedWithXcolor = source.replace(
+    '\\begin{document}',
+    '\\usepackage{xcolor}\n\\begin{document}'
+  )
+  assert.equal(removed.text, expectedWithXcolor)
   assert.equal(removed.removedBlocks, 1)
   assert.equal(removed.preambleRemoved, true)
+  assert.equal((removed.text.match(/\\usepackage\{listings\}/g) ?? []).length, 1)
+  assert.equal((removed.text.match(/\\usepackage\{xcolor\}/g) ?? []).length, 1)
   assert.equal(removeSourceColor(removed.text).removedBlocks, 0)
 })
 
