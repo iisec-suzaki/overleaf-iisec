@@ -1297,6 +1297,12 @@ module.exports = {
         __dirname,
         '../modules/svg-preview/frontend/js/rail/svg-preview-rail-entry.tsx'
       ),
+      // source-color モジュール由来（2026-12, issue #33）: SVG Preview の下に
+      // ソースコード配色タブを追加。
+      Path.resolve(
+        __dirname,
+        '../modules/source-color/frontend/js/rail/source-color-rail-entry.tsx'
+      ),
     ],
     railPopovers: [],
     railActions: [],
@@ -1326,6 +1332,8 @@ module.exports = {
     'local-llm-translation',
     // llm モジュール由来: BYO 接続先・チャット・Ask AI 等の LLM 統合。
     'llm',
+    // source-color モジュール（issue #33）: ソースコードの構文色付け。
+    'source-color',
   ],
   viewIncludes: {},
 
