@@ -1,10 +1,18 @@
 # 公開前のライセンス確認
 
-[README](../README.md) · [変更・権利表記](../NOTICE.md) · [上流のクレジット](../CREDITS.md)
+[ドキュメント一覧](README.md) · [README](../README.md) · [変更・権利表記](../NOTICE.md) · [上流のクレジット](../CREDITS.md)
 
-確認日: 2026-11-09。対象はこの作業ツリーと、下記に固定した上流コミットです。
+## この記録の使い方
 
-**Overleaf CE / CE+ の改変版をさらに改変して公開すること自体は、AGPLv3 の許諾範囲です。ただし、本リポジトリは公開準備完了とは判定していません。** 稼働版ソースの提供先、上流の矛盾した権利表記、CE+ の取り込み元の確認などが残っています。本書は技術的な調査記録であり、権利者による許諾確認や法律専門家の判断を代替しません。
+2026年11月9日の調査記録です。対象は当時の作業ツリーと、下記の表に記載した上流コミットです。**調査時点で公開準備は未完了でした。** 現在の配布物については、対象コミットとイメージを特定したうえで再確認してください。本書は技術調査の記録であり、法的な判断や権利者による許諾を示すものではありません。
+
+| 確認する人 | 先に読む箇所 |
+| --- | --- |
+| サービスの管理者 | [利用者が稼働版のソースを取得できるか](#6-ソース提供リンクを設定する) |
+| ソースを公開する担当者 | [公開方法ごとの確認事項](#2-公開方法ごとに必要な対応)と[未解決の権利表記](#3-未解決の権利表記由来) |
+| イメージを配布する担当者 | [同梱物と依存関係](#4-全体を-agpl-だけで扱わない)と[公開前のチェックリスト](#7-公開前に完了させる項目) |
+
+再確認の際は、対象のコミット SHA、イメージ ID、配布形態、確認日、判断の根拠を一組で残します。過去の件数や未解決事項は履歴として区別します。
 
 ## 1. 確認できたこと
 
@@ -79,7 +87,7 @@ MongoDB は通常の MongoDB 利用 SaaS に SSPL のサービス公開条件を
 
 Redis は版ごとのライセンスを公開しています。[Redis の版別ライセンス](https://redis.io/legal/licenses/)、[RSALv2 本文](https://redis.io/legal/rsalv2-agreement/)。本構成で DB を内部利用することと、DB 自体を第三者に提供することを区別します。今回 DB の版や製品は変更していません。
 
-### 使用中のアプリイメージの Node 依存
+### 調査当時のアプリイメージの Node 依存
 
 2026-11-09、`local/overleaf-ja:custom` のイメージ ID
 `sha256:ba8879af5dcd65e34165136bf6d5d8342f699fccb44d90802de0e4399047abb9`
@@ -91,14 +99,15 @@ Yarn PnP のパッケージを名前・版でまとめると1,198件、うち外
 
 `precond@0.2.3` は README に MIT の表記と外部リンクがありますが、完全な許諾文・著作権表示の同梱はこの範囲では未確認です。`base64id@0.1.0` は上位ディレクトリの LICENSE / README では許諾を確定できませんでした。対象版の配布物・ソース内ヘッダー等を調べる残件として扱います。欄が空であることだけで無許諾と断定しません。また、MIT 等の表示があっても許諾文・著作権・NOTICE の保持確認は別途必要です。
 
-同じ種類の棚卸しは、実際に配布するイメージごとに再実行できます。結果は Git 管理外の `backups` に出力します。
+次の例は研究室版のローカルビルドを対象に Node 依存を調べます。配布対象が異なる場合は `image` をその版のタグまたは ID に変更します。結果は Git 管理外の `backups` に出力します。既存の調査結果がある場合は別の出力先を使ってください。
 
 ```sh
 mkdir -p backups/license-inventory
-docker image inspect local/overleaf-ja:custom --format '{{.Id}}' > backups/license-inventory/image-id.txt
+image=local/overleaf-iisec:latest
+docker image inspect "$image" --format '{{.Id}}' > backups/license-inventory/image-id.txt
 docker run --rm --network none --entrypoint node \
   --mount "type=bind,src=$PWD/scripts/license-inventory.cjs,dst=/overleaf/license-inventory.cjs,readonly" \
-  local/overleaf-ja:custom /overleaf/license-inventory.cjs > backups/license-inventory/node-packages.json
+  "$image" /overleaf/license-inventory.cjs > backups/license-inventory/node-packages.json
 ```
 
 `--entrypoint node` は本体の初期化・DB マイグレーションを走らせず、棚卸しだけを実行するために指定します。このスクリプトは package.json の表記と直下の告知ファイル名を `packages` に収集し、イメージに実体のない他プラットフォーム向け optional package 等は `unavailable` に分けます。法的な合否は判定しません。ビルド時に使った依存、バンドル済みコード、OS・Python・TeX・フォントは別に確認します。
@@ -149,4 +158,4 @@ Private repository を使う場合も、全利用者に無償の取得手段が�
 - [ ] LLM モデル・重みを同梱または提供する場合は、その条件を確認する。
 - [ ] 公開ファイルと Git 履歴から秘密値・原稿・DB・バックアップが漏れないことを確認する。`.gitignore` は過去にコミットしたものを消さない。
 
-未解決項目について権利者や専門家に確認する際は、対象コミット、対象ファイル、配布形態（ソース／イメージ／サービス）を添えます。今回、リポジトリの外部公開、イメージ公開、権利者への連絡、稼働環境の切り替えは行っていません。
+未解決項目について権利者や専門家に確認する際は、対象コミット、対象ファイル、配布形態（ソース／イメージ／サービス）を添えます。この調査に伴う公開、権利者への連絡、稼働環境の切り替えは実施していません。

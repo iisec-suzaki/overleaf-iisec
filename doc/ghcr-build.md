@@ -1,131 +1,51 @@
-# Docker イメージの CI ビルド・GHCR 公開
+# Docker イメージのビルドと GHCR 公開
 
-GitHub Actions で Docker イメージをビルドし、GitHub Container Registry（GHCR）へ
-公開する仕組みです。**イメージの作成・公開のみ**が対象で、サーバーへの自動デプロイは
-行いません。
+[ドキュメント一覧](../docs/README.md) · [ローカルでのビルド](../docs/SETUP.md#3-イメージをビルドする) · [サーバーの更新](../docs/OPERATIONS.md#更新する)
 
-- Workflow 本体制限（Linux AMD64 のみ・Buildx・GITHUB_TOKEN 認証）
-- 対象ブランチ: `main`（push 自動ビルド）／`workflow_dispatch`（手動）／`pull_request`（検証のみ）
+GitHub Actions は `linux/amd64` 向けのイメージを作成します。公開先は GitHub Container Registry（GHCR）です。**公開に成功しても、稼働中のサーバーは切り替わりません。** 同梱の [compose.yaml](../compose.yaml) はローカルのイメージ名を使います。
 
-### Workflow ファイル構成
+## どのワークフローを見るか
 
-| ファイル | 役割 |
-|---|---|
-| `.github/workflows/build.yml` | main push / 手動実行の入口（`packages: write`） |
-| `.github/workflows/build-pr.yml` | PR 検証の入口（`packages: read` のみ・push なし） |
-| `.github/workflows/base.yml` | ベース 2 画像の単独実行（paths フィルター・手動） |
-| `.github/actions/build-base-images/` | ベースビルド手順の複合アクション |
-| `.github/actions/build-image/` | 1 イメージのビルド手順の複合アクション |
+| きっかけ | ワークフロー | 確認すること |
+| --- | --- | --- |
+| PR を作成・更新した | [build-pr](../.github/workflows/build-pr.yml) | 読み取り権限でビルドを検証。イメージとキャッシュの公開は行いません。 |
+| `main` に push した、または手動で一式をビルドした | [build](../.github/workflows/build.yml) | 本体、翻訳サービス、Git ブリッジの各ジョブと公開タグを確認します。 |
+| ベースの定義を変更した、またはベースだけを手動で確認した | [base-images](../.github/workflows/base.yml) | `main` への対象ファイルの変更、または手動実行でベースを確認し、不足時に作成します。 |
 
-ビルド手順は**複合アクション**に集約し、2 つの入口が同じ定義を共有します。
-複合アクションは job の権限を継承するため、push 用（write）と PR 検証用（read）で
-同じ手順をそのまま使えます。なお再利用ワークフロー（`on: workflow_call`）では
-再利用側の `packages: write` 要求を呼び出し側の read に縮小できず起動時に拒否される
-ため、この方式を採用しています。
+手動実行は GitHub の **Actions** で目的のワークフローを開き、**Run workflow** から対象のブランチを選びます。公開を伴うため、実行前にリポジトリと ref を確認します。PR のビルド確認には `build-pr` の結果を使います。
 
 ## 公開されるイメージとタグ
 
-基本名称は `ghcr.io/iisec-suzaki/overleaf-iisec` です。GHCR の制約によりすべて小文字です。
+以下の名前にはすべて `ghcr.io/iisec-suzaki/` が付きます。
 
-| イメージ | GHCR 名 | タグ |
-|---|---|---|
-| Overleaf 本体（sharelatex） | `ghcr.io/iisec-suzaki/overleaf-iisec` | `<git sha>`（毎回）／`latest`（main の成功時） |
-| ベース（TeX Live 一式） | `ghcr.io/iisec-suzaki/overleaf-iisec-base` | `tex-<コンテンツハッシュ>`／`latest` |
-| 日本語ベース（upLaTeX 等） | `ghcr.io/iisec-suzaki/overleaf-iisec-ja-base` | `ja-<コンテンツハッシュ>`／`latest` |
-| 翻訳サービス | `ghcr.io/iisec-suzaki/overleaf-iisec-translation-service` | `<git sha>`／`latest`（main） |
-| Git 連携ブリッジ | `ghcr.io/iisec-suzaki/overleaf-iisec-git-bridge` | `<git sha>`／`latest`（main） |
-| ビルドキャッシュ専用 | `ghcr.io/iisec-suzaki/overleaf-iisec-buildcache` | `base` `base-ja` `app` `translation` `git-bridge`（キャッシュ用タグ。実行には使わない） |
+| 名前 | 用途 | 公開タグ |
+| --- | --- | --- |
+| `overleaf-iisec` | Overleaf 本体 | コミット SHA、`main` では `latest` も付与 |
+| `overleaf-iisec-translation-service` | 英語翻訳 | 同上 |
+| `overleaf-iisec-git-bridge` | Git 連携 | 同上 |
+| `overleaf-iisec-base` | TeX Live ベース | `tex-<ハッシュ>`、公開時に `latest` |
+| `overleaf-iisec-ja-base` | 日本語ベース | `ja-<ハッシュ>`、公開時に `latest` |
+| `overleaf-iisec-buildcache` | Buildx のキャッシュ | `base`、`base-ja`、`app`、`translation`、`git-bridge` |
 
-- `<git sha>` は `github.sha`（実行 ref のコミット）。main 以外からの `workflow_dispatch`
-  では `<git sha>` だけ付き、`latest` は付きません。
-- ベースイメージの `<コンテンツハッシュ>` は Dockerfile 自体の SHA-256 です
-  （`ja-` タグは `server-ce/Dockerfile-base` と `Dockerfile.jp-base` の結合ハッシュ）。
-  **同じハッシュ＝同じ Dockerfile 内容**なので、タグから中身の再現追跡ができます。
-  ローカル compose 運用で使う `local/overleaf-iisec*` 名前とは別物です。既存の
-  `compose.yaml` は変更していません。
+アプリ3種はそれぞれのジョブで公開します。リリース確認では3つとも同じコミット SHA のタグがあるかを確認します。ベースの `latest` は別の条件で更新されます。
 
-## ベースイメージの再利用と再生成（設計）
+## ベースイメージの再利用
 
-- `base.yml` が `server-ce/Dockerfile-base` → `Dockerfile.jp-base` の順でビルドします。
-  アプリ本体（`build.yml`）は必ず **コンテンツハッシュ付きタグ**で参照し、`latest` に
-  依存しません（誰がいつビルドしても同じベースが使われます）。
-- 通常のアプリ変更では `base.yml` のチェックは「GHCR に既存タグを発見 → 即終了」だけで、
-  重い TeX Live の再ビルドは発生しません。
-- ベースの Dockerfile が変わるとハッシュが変わり、`base.yml` が paths フィルターで
-  自動実行され、新しいハッシュのタグとして公開されます。`latest` も更新されます。
-- `build.yml` は実行のたびに `base.yml` を再利用ワークフローとして呼び、該当ハッシュが
-  GHCR に無ければその場でベースから作ります（例: ベース変更の main push で
-  `base.yml` が走る前にアプリビルドが先行した場合でも自己修復します）。
-
-### キャッシュの設計と誤用防止
-
-- `docker buildx` の registry キャッシュ（`--cache-from/--cache-to`）を
-  `overleaf-iisec-buildcache` の別タグで管理します。キャッシュは**ビルド高速化専用**で、
-  成果物イメージの FROM は常にハッシュ固定のため、キャッシュの新旧で内容は変わりません。
-- ベースイメージの FROM は「実行 checkout の Dockerfile 内容」から決まるため、
-  キャッシュの誤参照で変更が反映されない、という状態が構造上起きません。
-
-## イベント別の振る舞い
-
-| イベント | 挙動 | GHCR 権限 |
-|---|---|---|
-| `push`（main） | 全イメージビルド → `<sha>` と `latest` を push | `packages: write` |
-| `workflow_dispatch` | 実行 ref に対してビルド → `<sha>` を push（main なら `latest`） | `packages: write` |
-| `pull_request` | ビルド検証のみ。push なし・書き込み権限なし | `packages: read`（ベースプルのみ） |
-| `pull_request_target` | 使用していません | — |
-
-PR でベースの Dockerfile 自身を変更した場合、アプリ画像の検証だけ
-「未公開ベースのためスキップ」となり、翻訳・git-bridge・ベース Dockerfile 自体の
-ビルド検証は走ります（アノテーションに理由が表示されます）。
-
-## 手動実行と結果確認
-
-1. GitHub リポジトリ → **Actions** → 左のワークフローを選択
-   - イメージ一式: `build` → **Run workflow** → 対象 ref 選択
-   - ベースだけ: `base-images` → **Run workflow**
-2. ジョブ完了後、リポジトリの **Packages**（`https://github.com/orgs/iisec-suzaki/packages`）
-   でイメージ名とタグを確認できます。
-3. Pull 確認（GitHub CLI でトークン取得）:
-
-   ```sh
-   gh auth login
-   echo "$(gh auth token)" | docker login ghcr.io -u <自分のGitHubユーザー名> --password-stdin
-   docker pull ghcr.io/iisec-suzaki/overleaf-iisec:latest
-   ```
-
-   CI の `GITHUB_TOKEN` と違い、個人での pull には読み取り権限のあるトークンが
-   必要です（Packages のアクセス管理はリポジトリの visibility に従い、private
-   リポジトリなら package も private になります）。
-
-## 秘密情報の扱い
-
-- ビルドに秘密情報は一切埋め込みません（`.env` は `.dockerignore` 済み）。
-- 認証は `GITHUB_TOKEN` のみ。PAT は作りません。
-- 外部 Actions はコミット SHA で固定しています（checkout v7.0.1 /
-  setup-buildx-action v4.4.1 / login-action v4.8.0）。
-- PR 由来のコードには書き込み権限を与えません（PR 実行では job 権限が read に
-  絞られ、push 系ステップも条件でスキップされます）。
-
-## ローカルで同じビルドを試す
-
-CI と同じ Dockerfile・引数の最小構成です（push と registry キャッシュは無し）。
+[ベース用の複合アクション](../.github/actions/build-base-images/action.yml)は Dockerfile の SHA-256 の先頭12桁を使います。リポジトリのルートから、次のコマンドで対象タグを確認できます。
 
 ```sh
-# ベース（初回のみ・非常に時間かかります）
-docker buildx build --platform linux/amd64 \
-  -f server-ce/Dockerfile-base -t local/overleaf-iisec-base:latest .
-docker buildx build --platform linux/amd64 \
-  --build-arg OVERLEAF_BASE_IMAGE=local/overleaf-iisec-base:latest \
-  -f Dockerfile.jp-base -t local/overleaf-iisec-ja-base:latest .
-
-# アプリ本体
-docker buildx build --platform linux/amd64 \
-  --build-arg OVERLEAF_BASE_TAG=local/overleaf-iisec-ja-base:latest \
-  -f server-ce/Dockerfile -t local/overleaf-iisec:latest --load .
-
-# 翻訳サービス / Git ブリッジ
-docker buildx build --platform linux/amd64 -t local/translation-service:latest --load ./translation-service
-docker buildx build --platform linux/amd64 -f Dockerfile.local -t local/git-bridge:latest --load ./services/git-bridge
+sha256sum server-ce/Dockerfile-base | awk '{print "tex-" substr($1, 1, 12)}'
+cat server-ce/Dockerfile-base Dockerfile.jp-base | sha256sum | awk '{print "ja-" substr($1, 1, 12)}'
 ```
 
-既存の `scripts/build-images.sh`（compose 経由）も従来どおり使えます。
+日本語ベースの該当タグが GHCR にあればビルドを省略します。本体にはこのタグを `OVERLEAF_BASE_TAG` として渡します。手動実行でも同じ確認を行うため、既存のタグを強制再生成する操作にはなりません。
+
+ハッシュの対象は Dockerfile です。外部から取得するパッケージやイメージの内容まで固定するものではありません。特定の稼働版を保存する場合は[実行イメージの保存](../docs/MIGRATION.md)を参照してください。
+
+## 結果の読み方
+
+- **PR で `app` がスキップされた**場合は、`base` のログで `base_missing` とベースの取得結果を確認します。読み取り専用の PR では新しいベースを GHCR に公開できないため、未公開ベースに依存する本体ジョブがスキップされます。必要なら[ローカルでビルド](../scripts/build-images.sh)します。
+- **ベースが見つからない**場合は、タグの計算結果、パッケージの読み取り権限、GHCR への接続を確認します。照会に失敗した場合も不足として扱われます。
+- **期待したタグがない**場合は、各ジョブの成功、実行 ref、`packages: write` の権限を確認します。`main` 以外で手動実行したアプリ3種にはコミット SHA のタグだけが付きます。
+
+[アプリ用の複合アクション](../.github/actions/build-image/action.yml)は公開時にレジストリキャッシュを書き込みます。ビルド用の認証には GitHub が実行時に渡すトークンを使います。サーバーの `.env`、原稿、バックアップはビルド対象に含めないでください。
