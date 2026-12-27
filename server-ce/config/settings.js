@@ -500,6 +500,12 @@ switch (process.env.OVERLEAF_FILESTORE_BACKEND) {
 
 settings.converter = process.env.CONVERTER || 'pdftocairo'
 
+settings.latexDiff = {
+  gitReposDir: '/var/lib/overleaf/git-repos',
+  jobDataDir: Path.join(DATA_DIR, 'latexdiff'),
+  queueDir: '/run/latexdiff',
+}
+
 if (
   !settings.trustedProxyIps.includes('loopback') &&
   !settings.trustedProxyIps.includes('localhost') &&

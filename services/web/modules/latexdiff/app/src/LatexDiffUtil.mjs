@@ -1,0 +1,77 @@
+/**
+ * latexdiff モジュールの純粋ヘルパです（issue #22）。
+ * ユーザー入力の検証に使います。
+ */
+
+/** Overleaf のプロジェクト ID（Mongo ObjectId の 16 進 24 桁）のみ許します。 */
+export function isProjectId(value) {
+  return typeof value === 'string' && /^[0-9a-f]{24}$/.test(value)
+}
+
+/** ジョブ ID（ランダムな 16 進 32 桁）の形式検証。 */
+export function isJobId(value) {
+  return typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
+}
+
+/**
+ * ユーザー入力の Git ref（タグ名・ブランチ名・SHA 断片）の事前検証です。
+ * 実行前にこれで絞り、さらに `git rev-parse --verify` で完全 SHA に解決した
+ * ものだけを使います（issue #22 実装メモ「ref をそのままシェル展開しない」）。
+ */
+export function isPlausibleRef(ref) {
+  if (typeof ref !== 'string') {
+    return false
+  }
+  // 先頭 - は git オプション注入防止のため禁止、.. は履歴範囲表記のため禁止。
+  if (
+    ref.startsWith('-') ||
+    ref.includes('..') ||
+    ref.includes('//') ||
+    ref.includes('@{')
+  ) {
+    return false
+  }
+  // 「ref から先が作業ツリーのパス」表記（refs:HEAD など）も禁止。
+  if (
+    ref.includes(':') ||
+    ref.includes('?') ||
+    ref.includes('*') ||
+    ref.includes('^') ||
+    ref.includes('~')
+  ) {
+    return false
+  }
+  return /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(ref)
+}
+
+/** 対象ファイル名の検証。「.tex 末尾・相対パス・.. と絶対パス・先頭 - を拒否」。 */
+export function isSafeTexPath(path) {
+  if (typeof path !== 'string' || path.length === 0 || path.length > 200) {
+    return false
+  }
+  if (/\p{Cc}/u.test(path) || path.startsWith('-') || path.startsWith('/')) {
+    return false
+  }
+  if (path.includes('..') || path.includes('\\')) {
+    return false
+  }
+  return /\.tex$/i.test(path)
+}
+
+/** ダウンロードを許可する成果物名（この 3 種以外には job ディレクトリ内も見せない）。 */
+export const ARTIFACT_NAMES = ['diff.tex', 'diff.pdf', 'log.txt']
+
+/** 成果物名として安全か（ホワイトリスト一致）。 */
+export function isAllowedArtifact(name) {
+  return ARTIFACT_NAMES.includes(name)
+}
+
+/** 利用可能なコンパイルエンジン一覧（サーバー側の検証用）。 */
+export const ENGINES = [
+  'auto',
+  'pdflatex',
+  'platex',
+  'uplatex',
+  'xelatex',
+  'lualatex',
+]

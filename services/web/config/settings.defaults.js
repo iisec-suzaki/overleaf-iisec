@@ -1163,6 +1163,11 @@ module.exports = {
         __dirname,
         '../modules/llm/frontend/js/extensions/llm-file-menu-commands'
       ),
+      // latexdiff モジュール（issue #22）: File メニューに「LaTeX Diff 比較」を登録。
+      Path.resolve(
+        __dirname,
+        '../modules/latexdiff/frontend/js/components/latexdiff-menu-command'
+      ),
     ],
     insertMenuSections: [
       // overleaf-lab (owner request 2026-08): the "AI Generate" group
@@ -1276,6 +1281,10 @@ module.exports = {
       ),
     ],
     railEntries: [
+      Path.resolve(
+        __dirname,
+        '../modules/latexdiff/frontend/js/components/latexdiff-rail-entry'
+      ),
       // 左セクション（レール）の独自タブ: 英語翻訳・横並び表示。
       // （AI アシスタントは llm モジュールのチャットレールに統合済みのため廃止）
       Path.resolve(
@@ -1344,6 +1353,8 @@ module.exports = {
     'llm',
     // source-color モジュール（issue #33）: ソースコードの構文色付け。
     'source-color',
+    // latexdiff モジュール（issue #22）: Git リビジョン間の差分 tex/PDF 生成。
+    'latexdiff',
     // semantic-reader モジュール（issue #39）: Semantic Reader 相当の読解支援 API。
     'semantic-reader',
   ],

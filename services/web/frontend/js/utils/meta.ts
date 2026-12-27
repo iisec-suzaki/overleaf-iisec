@@ -140,6 +140,8 @@ export interface Meta {
   'ol-gitBridgeEnabled': boolean
   'ol-personalMcpEnabled': boolean
   'ol-gitBridgePublicBaseUrl': string
+  // latexdiff モジュール（issue #22）が専用ページへ渡すプロジェクト ID。
+  'ol-latexDiffProjectId': string
   'ol-github': { enabled: boolean; error: boolean; expired?: boolean }
   'ol-groupAuditLogs': []
   'ol-groupDomains': []

@@ -20,7 +20,7 @@ import { PDFFile } from '@ol-types/compile'
 
 type PdfJsViewerProps = {
   url: string
-  pdfFile: PDFFile
+  pdfFile?: PDFFile
 }
 
 function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
@@ -250,9 +250,9 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
     }
   }, [setPosition, pdfJsWrapper, initialised])
 
-  // listen for double-click events
+  // Standalone PDF artifacts do not have a SyncTeX source map.
   useEffect(() => {
-    if (pdfJsWrapper) {
+    if (pdfJsWrapper && pdfFile) {
       const handleTextlayerrendered = (textLayer: any) => {
         // handle both versions for backwards-compatibility
         const textLayerDiv =
@@ -288,7 +288,7 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
       return () =>
         pdfJsWrapper.eventBus.off('textlayerrendered', handleTextlayerrendered)
     }
-  }, [pdfJsWrapper])
+  }, [pdfJsWrapper, pdfFile])
 
   const positionRef = useRef(position)
   useEffect(() => {

@@ -12,6 +12,7 @@
 | 日本語と英語を見比べる | [英語翻訳](docs/USER_GUIDE.md#翻訳する)で原文を残したまま `.en.tex` を作り、左右に開いて編集できます。 |
 | 原稿を推敲する | [AI Assistant と Ask AI](docs/USER_GUIDE.md#ai-に相談するチャット)で、プロジェクトの内容や選択中の文章について質問できます。 |
 | 図やコードを整える | [SVG プレビュー](services/web/modules/svg-preview/README.md)で図を確認し、[ソースコード配色](services/web/modules/source-color/README.md)で PDF 内のコードに色を付けられます。 |
+| 改訂箇所を確認する | [LaTeX Diff 比較](services/web/modules/latexdiff/README.md)で Git のタグやコミットを指定し、変更箇所を示す PDF を生成できます。 |
 | 手元のツールから使う | [Git 連携](services/git-bridge/README.md)で原稿を同期し、設定に応じて[個人用 MCP](services/web/modules/personal-mcp/README.md)も使えます。 |
 
 AI と翻訳は接続先を設定した場合に利用できます。送信先は機能や利用者の設定で変わります。原稿を送る前に[接続先の選び方](docs/CONFIGURATION.md#llm-の接続先)を確認してください。
