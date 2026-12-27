@@ -1,107 +1,77 @@
-# セットアップ
+# 研究室版 Overleaf を新規に立ち上げる
 
-[README](../README.md) · [設定](CONFIGURATION.md) · [移行](MIGRATION.md)
+[ドキュメント一覧](README.md) · [設定](CONFIGURATION.md) · [障害対応](OPERATIONS.md#障害対応)
 
-この手順は空の環境への導入用です。既存ユーザー・プロジェクト・翻訳設定を引き継ぐ場合は[移行手順](MIGRATION.md)から始めます。以下のコマンドはリポジトリのルートで実行します。
+この手順では Linux ホスト上に空の環境を作り、同じ PC のブラウザーで日本語の PDF を確認します。既存のユーザーや原稿を引き継ぐ場合は、先に[移行手順](MIGRATION.md)を読んでください。
 
 ## 1. ホストとソースを準備する
 
-- Linux 上の Docker Engine と Docker Compose v2 以降。Dockerfile は BuildKit と `COPY --parents` 対応の Dockerfile frontend を使います。
-- Git、OpenSSL。Docker を実行できるユーザーで作業します。
-- ビルド時にコンテナレジストリ、OS / Node.js / Yarn / Python の配布元、TeX Live ミラーに接続できること。
-- フル TeX Live を含むイメージとビルドキャッシュ用のディスク・メモリー。
-- 翻訳を使う場合は、コンテナから到達できる OpenAI 互換 LLM API。
-
-2026-11-09 の稼働ホストでは Overleaf アプリイメージだけで約 22.6 GB でした。ベースイメージ、キャッシュ、データ、移行アーカイブと展開先にも別途容量が必要です。この値は必要空き容量の下限を保証するものではありません。
+Git、OpenSSL、Docker Engine、Compose v2、Buildx を使います。ビルドには外部のパッケージ配布元への接続と、フル TeX Live、ビルドキャッシュ、生成イメージを同時に置ける空き容量が必要です。
 
 ```sh
 docker version
 docker compose version
-docker info --format '{{.Architecture}}'
-df -h .
+docker buildx version
 docker system df
+df -h .
+git clone --branch main https://github.com/iisec-suzaki/overleaf-iisec.git
+cd overleaf-iisec
 ```
 
-独自版の fork / private repository を clone するか、移行元で作った Git bundle を使います。リポジトリ URL は配布先に合わせてください。上流の公式 CE や CE+ だけを clone しても翻訳モジュールは入りません。
+既に clone している場合は、そのリポジトリのルートで次に進みます。以降は研究室版の [compose.yaml](../compose.yaml) を明示します。上流の開発用 `docker-compose.yml` とは構成が異なります。
+
+## 2. この環境の設定を作る
 
 ```sh
-git clone --branch jp-translation <独自版リポジトリのURL> overleaf
-cd overleaf
-git rev-parse HEAD
-```
-
-ブランチ名を変えて配布している場合はその名前を使います。配布用 remote の登録・push は自動では行いません。リポジトリを公開するときは [LICENSE](../LICENSE) と [CREDITS.md](../CREDITS.md) も保持します。
-
-## 2. `.env` を作成する
-
-```sh
-cp .env.example .env
+umask 077
+cp -n .env.example .env
 chmod 600 .env
 openssl rand -base64 32
 ```
 
-エディタで `.env` を開き、少なくとも次を設定します。
+`cp -n` は既存の `.env` を上書きしません。ファイルが既にあれば、接続先とデータの所有者を確認してから進めます。
 
-| 設定 | 作業 |
-| --- | --- |
-| `OVERLEAF_INVITE_TOKEN_SECRET` | 生成した秘密値を記入。運用開始後は保持する |
-| `OVERLEAF_ADMIN_EMAIL` | 管理者メールを記入 |
-| `OVERLEAF_SITE_URL` | ブラウザーから開く URL。ローカル利用は既定値でよい |
-| `LOCAL_LLM_BASE_URL` | 翻訳を使う場合、コンテナから到達可能な `/v1` URL |
-| `LOCAL_LLM_API_KEY` | LLM 側で必要な場合に記入 |
+1. 新規環境では生成した値を `OVERLEAF_INVITE_TOKEN_SECRET` に記入します。稼働後も同じ値を保管します。
+2. `OVERLEAF_ADMIN_EMAIL` に管理者のメールアドレスを入れます。アカウントの作成は手順4で行います。
+3. 同じ PC で試す場合は `http://localhost:8080` のままにします。別の PC から使う場合は[公開設定](../doc/deployment-overrides.md)を確認します。
 
-LLM 未設定でも Overleaf の編集・コンパイルは利用できます。LLM の配置例と LAN / Tailscale 公開は[設定リファレンス](CONFIGURATION.md)を参照してください。`.env` をシェルの `source` で読み込む必要はありません。
-
-構文を確認します。`--quiet` を外すと秘密値も出力されるため、出力を共有しないでください。
-
-```sh
-docker compose -f compose.yaml config --quiet
-```
+翻訳・AI を使わずに編集とコンパイルを試せます。接続先やキーは後から[設定リファレンス](CONFIGURATION.md)に沿って追加できます。
 
 ## 3. イメージをビルドする
 
 ```sh
+docker compose -f compose.yaml config --quiet
 ./scripts/build-images.sh
 ```
 
-以下の順でビルドします。
+構成チェックが失敗したら、表示された変数名を `.env` と照合します。`config` の出力には秘密値が含まれるため、確認には `--quiet` を付けます。
 
-| 定義 | 生成タグ |
-| --- | --- |
-| `server-ce/Dockerfile-base` | `local/overleaf-base:latest`（フル TeX Live） |
-| `Dockerfile.jp-base` | `local/overleaf-ja-base:latest`（日本語クラス・フォント） |
-| `server-ce/Dockerfile` | `local/overleaf-ja:custom`（CE+ と独自機能） |
-| `translation-service/Dockerfile` | `local/overleaf-translation:latest` |
-
-Node.js・Yarn・Python・TeX Live はイメージ内に入ります。ホストへの個別インストールは不要です。LLM ランタイム・モデル・GPU ドライバーはこのビルドの対象外です。
-
-`latest`、OS パッケージ、TeX Live ミラーは時間とともに変わります。同じソースから後日ビルドしても同一バイナリにはなりません。既存環境と同じものを移す場合は[イメージを保存する手順](MIGRATION.md)を使います。
+[ビルドスクリプト](../scripts/build-images.sh)は TeX Live ベース、日本語ベース、本体、翻訳サービス、Git ブリッジを用意します。初回は TeX Live の取得に時間がかかります。LLM の推論サーバーやモデルは別途用意します。
 
 ## 4. 起動し、管理者を作る
 
 ```sh
 docker compose -f compose.yaml up -d
 docker compose -f compose.yaml ps -a
-docker compose -f compose.yaml logs --tail=100 sharelatex mongo-init translation-service
 ```
 
-MongoDB の PRIMARY 選出と初回 DB マイグレーションを待ちます。`mongo-init` は正常時も **Exited (0)** となる一回限りのサービスです。`mongo`・`redis`・`translation-service` は healthy、`sharelatex` は running を確認します。ログイン画面が表示されるまで待ってから次へ進みます。
+`mongo-init` が `Exited (0)` になり、`mongo`、`redis`、`translation-service`、`git-bridge` が `healthy`、`sharelatex` が起動状態になるまで待ちます。`mongo-init` は MongoDB の初期化と PRIMARY の確認を終えると終了します。
+
+[ログイン画面](http://localhost:8080/login)が開いたら、下のメールアドレスを手順2で指定したものに置き換えて実行します。
 
 ```sh
-docker compose -f compose.yaml exec sharelatex grunt user:create-admin --email=admin@example.com
+docker compose -f compose.yaml exec -u www-data -w /overleaf/services/web sharelatex \
+  node modules/server-ce-scripts/scripts/create-user.mjs --admin --email=admin@example.com
 ```
 
-メールアドレスを自分のものに置き換え、表示された有効化 URL をブラウザーで開いてパスワードを設定します。既定は <http://localhost:8080>。`grunt` はリポジトリに含まれる管理スクリプトへの互換ラッパーです。
-
-自己登録は既定で無効です。ユーザー追加など CE+ の管理機能は管理者でログインして確認してください。既存データを復元した環境で管理者を作り直す必要はありません。
+出力された有効化 URL を自分のブラウザーで開き、パスワードを設定します。URL は共有しないでください。自己登録は既定で無効です。
 
 ## 5. 利用確認
 
-1. 管理者でログインし、新規プロジェクトで保存・再読み込みができる。
-2. [利用ガイド](USER_GUIDE.md)の日本語文書を **LuaLaTeX** でコンパイルし、PDF に日本語が表示される。
-3. 翻訳パネルの接続テストとモデル一覧取得に成功する。
-4. 短い文書を翻訳し、`.en.tex` として保存する。原文・英語版をそれぞれコンパイルする。
-5. 必要な CE+ 機能（変更追跡・コメントなど）を実際に操作する。
-6. 継続利用前に[バックアップと復元](MIGRATION.md)を試す。
+- [ ] 管理者でログインし、空のプロジェクトを作成できる。
+- [ ] [日本語の最小例](USER_GUIDE.md#日本語文書をコンパイルする)を LuaLaTeX でコンパイルできる。
+- [ ] ブラウザーを再読み込みしても原稿が残っている。
+- [ ] 使用する機能に応じて、短文の英訳、テンプレートの複製、Git の clone を試した。
+- [ ] 共同利用を始める前に、[バックアップと別環境への復元](MIGRATION.md)を確認した。
 
-翻訳サービスの `/health` はサービス自体の生存確認です。healthy でも LLM 接続・モデルロード・翻訳成功までは保証しません。障害時は[運用手順](OPERATIONS.md)を参照してください。
+起動しない場合は[症状別の確認項目](OPERATIONS.md#障害対応)を参照してください。

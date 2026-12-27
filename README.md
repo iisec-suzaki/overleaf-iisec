@@ -1,6 +1,48 @@
-## このプロジェクトについて
+# Overleaf CE+ 研究室版
 
-本プロジェクトは、[Overleaf](https://github.com/overleaf/overleaf) と [Overleaf CE+](https://github.com/yu-i-i/overleaf-cep) を基に、研究室での利用に合わせてカスタマイズした fork です。元の開発者・貢献者の皆さまの成果に感謝します。
+[Overleaf Community Edition](https://github.com/overleaf/overleaf) と [Overleaf CE+](https://github.com/yu-i-i/overleaf-cep) をベースに、研究室で日本語の論文を執筆し、英訳やレビューを共同で進めるためのセルフホスト版です。研究室が独自に変更した非公式のフォークです。元の開発者・貢献者の皆さまの成果に感謝します。
+
+**[利用ガイド](docs/USER_GUIDE.md)** · **[新規セットアップ](docs/SETUP.md)** · **[運用手順](docs/OPERATIONS.md)** · **[ドキュメント一覧](docs/README.md)**
+
+## この版でできること
+
+| 作業 | 使う機能 |
+| --- | --- |
+| 原稿を準備する | [研究室テンプレート](services/web/modules/template-gallery/README.md)を複製し、LuaLaTeX で日本語をコンパイルできます。 |
+| 日本語と英語を見比べる | [英語翻訳](docs/USER_GUIDE.md#翻訳する)で原文を残したまま `.en.tex` を作り、左右に開いて編集できます。 |
+| 原稿を推敲する | [AI Assistant と Ask AI](docs/USER_GUIDE.md#ai-に相談するチャット)で、プロジェクトの内容や選択中の文章について質問できます。 |
+| 図やコードを整える | [SVG プレビュー](services/web/modules/svg-preview/README.md)で図を確認し、[ソースコード配色](services/web/modules/source-color/README.md)で PDF 内のコードに色を付けられます。 |
+| 手元のツールから使う | [Git 連携](services/git-bridge/README.md)で原稿を同期し、設定に応じて[個人用 MCP](services/web/modules/personal-mcp/README.md)も使えます。 |
+
+AI と翻訳は接続先を設定した場合に利用できます。送信先は機能や利用者の設定で変わります。原稿を送る前に[接続先の選び方](docs/CONFIGURATION.md#llm-の接続先)を確認してください。
+
+## サーバーを用意する
+
+研究室版の起動構成は [compose.yaml](compose.yaml) です。既定ではホスト上の `http://localhost:8080` で開きます。
+
+- **初回導入**は[セットアップ](docs/SETUP.md)に沿って `.env` の作成、イメージのビルド、管理者登録を行います。
+- **既存環境からの移行**は[バックアップと復元](docs/MIGRATION.md)から始めます。原稿以外に、アカウントや履歴、Git リポジトリ、翻訳設定も引き継ぎます。
+- **更新**の前に[運用手順](docs/OPERATIONS.md)を確認してください。[GitHub Actions による GHCR 公開](doc/ghcr-build.md)では、稼働中のサーバーは自動で更新されません。
+
+> [!CAUTION]
+> 標準の Compose 構成では、本体コンテナ内で LaTeX を実行します。利用者ごとにコンパイル環境を隔離していません。信頼できる利用者と原稿に限定してください。上流の[コンパイル分離に関する説明](https://docs.overleaf.com/on-premises/configuration/overleaf-toolkit/server-pro-only-configuration/sandboxed-compiles)も参照してください。
+
+## 開発と配布
+
+[システム構成と実装場所](docs/PROJECT_STATUS.md) · [CE+ 統合記録](docs/CE_PLUS.md) · [変更と権利表記](NOTICE.md) · [公開前の確認](docs/LICENSE_REVIEW.md)
+
+### iisec: CI による GHCR 公開
+
+このリポジトリでは GitHub Actions で Docker イメージをビルドし、GHCR
+（`ghcr.io/iisec-suzaki/overleaf-iisec` ほか）へ公開します。イメージ名・タグの
+一覧、ベースイメージの再利用設計、手動実行手順は [doc/ghcr-build.md](doc/ghcr-build.md)
+を参照してください。
+
+---
+
+## フォーク元の README（Overleaf CE+）
+
+以下はフォーク元の原文です。研究室版の導入には[セットアップ](docs/SETUP.md)を参照してください。
 
 <h1 align="center">
   <br>
@@ -82,13 +124,6 @@ The [Phusion base-image](https://github.com/phusion/baseimage-docker)
 in which to run the Overleaf services. Baseimage uses the `runit` service
 manager to manage services, and init scripts from the `server-ce/runit`
 folder are added.
-
-### iisec: CI による GHCR 公開
-
-このリポジトリでは GitHub Actions で Docker イメージをビルドし、GHCR
-（`ghcr.io/iisec-suzaki/overleaf-iisec` ほか）へ公開します。イメージ名・タグの
-一覧、ベースイメージの再利用設計、手動実行手順は [doc/ghcr-build.md](doc/ghcr-build.md)
-を参照してください。
 
 ## Authors
 

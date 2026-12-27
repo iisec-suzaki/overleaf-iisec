@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 docker-compose.override.yml
+/compose.staging.yaml
 
 # 実データ・バックアップ・ローカル DB
 data/
