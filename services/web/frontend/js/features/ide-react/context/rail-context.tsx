@@ -39,6 +39,8 @@ export type RailTabKey =
   | 'svg-preview'
   // 追加（source-color モジュール, 2026-12, issue #33）: ソースコード配色タブ。
   | 'source-color'
+  // 追加（semantic-reader モジュール, issue #39）: Semantic Reader 相当タブ。
+  | 'semantic-reader'
 
 export type RailModalKey =
   | 'keyboard-shortcuts'

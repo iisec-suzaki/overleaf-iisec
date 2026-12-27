@@ -1040,6 +1040,11 @@ module.exports = {
         __dirname,
         '../modules/llm/frontend/js/extensions/llm-inline-completion'
       ),
+      // semantic-reader モジュール（issue #39）: `\cite{...}` ホバーの引用カード。
+      Path.resolve(
+        __dirname,
+        '../modules/semantic-reader/frontend/js/extensions/citation-tooltip'
+      ),
     ],
     sourceEditorVisualExtensions: [],
     sourceEditorComponents: [
@@ -1303,6 +1308,11 @@ module.exports = {
         __dirname,
         '../modules/source-color/frontend/js/rail/source-color-rail-entry.tsx'
       ),
+      // semantic-reader モジュール由来（issue #39）: Semantic Reader 相当の読解支援。
+      Path.resolve(
+        __dirname,
+        '../modules/semantic-reader/frontend/js/rail/semantic-reader-rail-entry.tsx'
+      ),
     ],
     railPopovers: [],
     railActions: [],
@@ -1334,6 +1344,8 @@ module.exports = {
     'llm',
     // source-color モジュール（issue #33）: ソースコードの構文色付け。
     'source-color',
+    // semantic-reader モジュール（issue #39）: Semantic Reader 相当の読解支援 API。
+    'semantic-reader',
   ],
   viewIncludes: {},
 
