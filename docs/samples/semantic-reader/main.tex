@@ -1,0 +1,83 @@
+% !TeX program = lualatex
+% Issue #39 動作確認用。データ・論文・著者はすべて架空です。
+% 1. 下の cite にマウスを重ねる。PDF では青い引用番号をクリック。
+% 2. 「適合率」または「再現率」を選択し、Semantic Reader で「選択を反映」→「定義する」。
+% 3. 「抽出する」で目的・手法・結果を確認し、分類のチェックと不透明度を変更。
+% 4. 目次から「評価結果」に移動。PDF のしおりが使える場合は2ページ目に移動します。
+\documentclass[a4paper,11pt]{ltjsarticle}
+\usepackage[margin=24mm]{geometry}
+\usepackage{booktabs,xcolor}
+\definecolor{ink}{HTML}{174460}
+\definecolor{link}{HTML}{006DAD}
+\usepackage[unicode,colorlinks=true,citecolor=link,linkcolor=link,urlcolor=link,bookmarksopen=true]{hyperref}
+\hypersetup{pdftitle={研究室の論文検索における略語展開の効果}}
+\pagestyle{plain}
+\setlength{\parskip}{4pt}
+\newcommand{\banner}[1]{\noindent\textcolor{ink}{\sffamily\bfseries SEMANTIC READER \quad / \quad 39}\hfill #1\par
+\noindent\textcolor{ink}{\rule{\linewidth}{1pt}}\par}
+\begin{document}
+\banner{動作確認用サンプル \quad 01 / 02}
+\begin{center}
+{\LARGE\bfseries 研究室の論文検索における略語展開の効果\par}
+\medskip
+{\small 本稿の文献・著者・実験データはすべて架空です。}
+\end{center}
+
+\section{研究の目的}
+本研究の目的は、略語を正式名称に展開すると、研究室に蓄積された論文の検索漏れが減るかを調べることである。
+特に、検索漏れを減らしながら、無関係な論文を読む負担を抑えられるかに注目した。
+
+例えば「自然言語処理」を扱う論文でも、英語の略語である NLP しか書かれていない場合がある。
+用語の表記をそろえる方法は、こうした文献を探す手掛かりになる\cite{mori2024}。
+一方で、一つの略語が複数の分野で異なる意味を持つこともある\cite{ito2025}。
+
+\section{実験方法}
+\subsection{検索条件}
+評価用の論文を100件用意し、そのうち20件を検索課題に関連する正解文献とした。
+基準方式では入力された検索語だけを使ってタイトルと抄録を照合した。
+提案方式では研究室の用語辞書から略語に対応する正式名称を取得し、元の検索語と併せて照合した。
+両方式で検索対象と正解文献を共通にし、検索語の展開だけを変えた。
+
+\subsection{評価指標}
+適合率とは、検索結果のうち正解文献が占める割合である。
+再現率とは、すべての正解文献のうち検索で発見できた割合である。
+両指標の調和平均を F1 スコアとし、検索の総合的な性能を比較した。
+評価の設計には、用語辞書と検索評価に関する二つの先行研究を参考にした\cite{mori2024,ito2025}。
+
+\vfill
+\noindent\textcolor{ink}{\small 読解のヒント \quad 青い引用番号をクリックするか、「再現率」を選択して定義を確認してください。}
+\newpage
+\banner{動作確認用サンプル \quad 02 / 02}
+\section{評価結果}
+基準方式では15件が見つかり、そのうち12件が正解文献だった。
+提案方式では24件が見つかり、そのうち18件が正解文献だった。
+略語の展開によって再現率は60パーセントから90パーセントに上昇した。
+一方、適合率は80パーセントから75パーセントに低下した。
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+方式 & 正解件数 & 適合率 & 再現率 & F1 スコア \\
+\midrule
+基準方式 & 12 & 0.80 & 0.60 & 0.686 \\
+提案方式 & 18 & 0.75 & 0.90 & 0.818 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{追加で見つかった文献}
+追加された9件のうち6件は正解文献であり、残る3件は別分野の同じ略語を含んでいた。
+同じ略語を異なる意味で使う分野を区別できなかったことが、適合率の低下につながった。
+この傾向は、略語の多義性に関する報告と整合する\cite{ito2025}。
+
+\section{結論と今後の課題}
+略語展開によって見落とした正解文献は8件から2件に減少した。
+文献の見落としを避けたい調査では、追加で3件の無関係な文献を確認する負担を許容できれば、提案方式が有用である。
+今回は一つの検索課題だけを扱ったため、他の分野でも同じ効果が得られるかは分からない。
+今後は、略語の前後にある語から分野を推定し、誤った展開を抑える方法を検証する。
+
+\phantomsection
+\addcontentsline{toc}{section}{参考文献}
+\bibliographystyle{plain}
+\bibliography{references}
+\end{document}

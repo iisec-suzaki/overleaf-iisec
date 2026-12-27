@@ -5,6 +5,7 @@ import { useProjectContext } from '../../../shared/context/project-context'
 import usePersistedState from '../../../shared/hooks/use-persisted-state'
 import { buildHighlightElement } from '../util/highlights'
 import PDFJSWrapper from '../util/pdf-js-wrapper'
+import { registerPdfViewer } from '../util/active-pdf'
 import withErrorBoundary from '../../../infrastructure/error-boundary'
 import PdfPreviewErrorBoundaryFallback from './pdf-preview-error-boundary-fallback'
 import { useDetachCompileContext as useCompileContext } from '../../../shared/context/detach-compile-context'
@@ -45,6 +46,9 @@ function PdfJsViewer({ url, pdfFile }: PdfJsViewerProps) {
   // local state values
   const [pdfJsWrapper, setPdfJsWrapper] = useState<PDFJSWrapper | null>()
   const [initialised, setInitialised] = useState(false)
+  useEffect(() => {
+    if (pdfJsWrapper) return registerPdfViewer(pdfJsWrapper)
+  }, [pdfJsWrapper])
 
   const handlePageChange = useCallback(
     (newPage: number) => {

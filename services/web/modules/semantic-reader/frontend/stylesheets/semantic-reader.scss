@@ -1,0 +1,238 @@
+.semantic-reader {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: var(--ide-rail-color);
+  background: var(--ide-rail-background);
+}
+
+.semantic-reader-body {
+  overflow-y: auto;
+  font-size: var(--font-size-02);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  form {
+    margin: 0;
+  }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-04);
+    border-top: 1px solid var(--ide-rail-border-colour);
+    padding: var(--spacing-05);
+  }
+
+  h5 {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-02);
+    margin: 0;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+
+    .material-symbols {
+      font-size: 18px;
+      color: var(--content-secondary-themed);
+    }
+  }
+
+  small,
+  .form-check-label,
+  label,
+  .semantic-reader-key,
+  [role='alert'] {
+    font-size: var(--font-size-01);
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  small {
+    color: var(--content-secondary-themed);
+  }
+  [role='alert'] {
+    color: var(--content-danger-themed);
+  }
+  .form-check {
+    margin: 0;
+    min-height: 0;
+  }
+  .form-switch .form-check-label {
+    margin-left: var(--spacing-03);
+  }
+  .form-control,
+  input[type='range'] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--green-70);
+  }
+  .btn {
+    white-space: nowrap;
+  }
+  .semantic-reader-help,
+  .semantic-reader-definition {
+    background: var(--bg-secondary-themed);
+    font-size: var(--font-size-01);
+  }
+
+  .semantic-reader-definition {
+    padding: var(--spacing-03);
+    border-radius: var(--border-radius-base);
+    white-space: pre-wrap;
+  }
+
+  nav {
+    margin-inline: calc(-1 * var(--spacing-02));
+
+    button {
+      display: block;
+      width: 100%;
+      padding: 5px var(--spacing-02);
+      text-align: start;
+      border: none;
+      border-radius: var(--border-radius-base);
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      overflow-wrap: anywhere;
+
+      &:hover:not(:disabled),
+      &:focus-visible {
+        background: var(--ide-rail-link-hover-background);
+      }
+
+      &:disabled {
+        color: var(--content-secondary-themed);
+      }
+    }
+  }
+}
+
+.semantic-reader-row,
+.semantic-reader-labels,
+.semantic-reader-key {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-02);
+}
+
+.semantic-reader-row:not(form),
+.semantic-reader-labels {
+  flex-wrap: wrap;
+}
+
+.semantic-reader-key {
+  gap: var(--spacing-02);
+  font-weight: 500;
+  span {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+  }
+  b {
+    color: var(--content-secondary-themed);
+  }
+}
+
+.semantic-reader-passages {
+  max-height: 32vh;
+  overflow-y: auto;
+  font-size: var(--font-size-01);
+
+  > div {
+    border-inline-start: 3px solid;
+    padding-inline: var(--spacing-02);
+    margin-bottom: var(--spacing-03);
+  }
+
+  strong {
+    display: block;
+  }
+}
+
+.semantic-cite-popup,
+.semantic-cite-card {
+  color: var(--content-primary-themed);
+  background: var(--bg-primary-themed);
+  font-family: var(--bs-body-font-family);
+  font-size: var(--font-size-02);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+.semantic-cite-popup {
+  margin: 0;
+  padding: 0;
+  max-width: 95vw;
+  max-height: 50vh;
+  border: 1px solid var(--border-divider-themed);
+  border-radius: var(--border-radius-base);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+
+  > button {
+    margin: 0 var(--spacing-05) var(--spacing-05);
+  }
+}
+
+.semantic-cite-card {
+  max-width: min(360px, 90vw);
+  max-height: 45vh;
+  pointer-events: auto;
+  padding: var(--spacing-05);
+
+  [role='status']:not(:empty) {
+    margin-top: var(--spacing-03);
+  }
+}
+
+.semantic-cite-entry + .semantic-cite-entry {
+  margin-top: var(--spacing-05);
+  padding-top: var(--spacing-05);
+  border-top: 1px solid var(--border-divider-themed);
+}
+
+.semantic-cite-title {
+  font-weight: 600;
+}
+.semantic-cite-meta {
+  font-size: var(--font-size-01);
+  color: var(--content-secondary-themed);
+}
+.semantic-cite-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-05);
+  margin-top: var(--spacing-04);
+}
+
+.semantic-reader-labels {
+  container-type: inline-size;
+  .form-check {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-02);
+    padding: 0;
+  }
+  .form-check-input {
+    margin: 0;
+  }
+  label {
+    cursor: pointer;
+  }
+  @container (max-width: 235px) {
+    .semantic-reader-key {
+      gap: var(--spacing-01);
+    }
+    .form-check {
+      gap: var(--spacing-01);
+    }
+    .form-check .semantic-reader-key span {
+      width: 6px;
+      height: 6px;
+    }
+  }
+}
