@@ -97,6 +97,20 @@ export function parseHistoryId(id) {
   return Number.isSafeInteger(version) && version >= 0 ? version : null
 }
 
+/**
+ * 差分結果の別名を正規化します。日本語を含む任意の 1 行文字列を最大 120
+ * 文字（コードポイント単位）で保持し、制御文字・改行を空白にします。
+ */
+export function normalizeResultName(value) {
+  if (typeof value !== 'string') return ''
+  const text = value
+    .replace(/\p{Cc}/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!text) return ''
+  return Array.from(text).slice(0, 120).join('').trim()
+}
+
 /** ダウンロードを許可する成果物名（この 3 種以外には job ディレクトリ内も見せない）。 */
 export const ARTIFACT_NAMES = ['diff.tex', 'diff.pdf', 'log.txt']
 

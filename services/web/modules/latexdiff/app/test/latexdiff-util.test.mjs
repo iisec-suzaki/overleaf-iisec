@@ -9,6 +9,7 @@ import {
   isProjectId,
   isSafeProjectPath,
   isSafeTexPath,
+  normalizeResultName,
   parseHistoryId,
   parseHistoryRef,
 } from '../src/LatexDiffUtil.mjs'
@@ -77,4 +78,15 @@ test('parseHistoryRef accepts latest and numeric versions only', () => {
   assert.equal(parseHistoryRef('1.5'), null)
   assert.equal(parseHistoryId('v12'), 12)
   assert.equal(parseHistoryId('12'), null)
+})
+
+test('normalizeResultName keeps Japanese aliases and collapses controls', () => {
+  assert.equal(
+    normalizeResultName('  12/28面談から12/28夜までの差分\n'),
+    '12/28面談から12/28夜までの差分'
+  )
+  assert.equal(normalizeResultName('a\n b\tc'), 'a b c')
+  assert.equal(normalizeResultName(''), '')
+  assert.equal(normalizeResultName('あ'.repeat(130)).length, 120)
+  assert.equal(normalizeResultName(null), '')
 })

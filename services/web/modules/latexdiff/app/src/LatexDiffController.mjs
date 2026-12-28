@@ -63,7 +63,7 @@ export function createController() {
       )
     ),
     start: authorize(async (req, res, { projectId, userId }) => {
-      const { fromRef, toRef, mainFile, engine = 'auto', source } =
+      const { fromRef, toRef, mainFile, engine = 'auto', source, name } =
         req.body ?? {}
       const result = await jobs.start({
         projectId,
@@ -73,8 +73,21 @@ export function createController() {
         mainFile,
         engine,
         source,
+        name,
       })
       res.status(result.ok ? 201 : 200).json(result)
+    }),
+    rename: authorize(async (req, res, { projectId, jobId }) => {
+      const result = await jobs.rename({
+        projectId,
+        jobId,
+        name: req.body?.name,
+      })
+      res.json(result)
+    }),
+    remove: authorize(async (req, res, { projectId, jobId }) => {
+      const result = await jobs.remove({ projectId, jobId })
+      res.json(result)
     }),
     status: authorize(async (req, res, key) => {
       const job = await jobs.get(key)

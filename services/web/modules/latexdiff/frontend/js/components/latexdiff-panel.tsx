@@ -1,6 +1,6 @@
 import type { PdfArtifact } from '@/features/ide-react/context/pdf-artifact-context'
 import { useEffect, useRef, useState } from 'react'
-import { getJSON, postJSON } from '@/infrastructure/fetch-json'
+import { deleteJSON, getJSON, postJSON } from '@/infrastructure/fetch-json'
 import OLButton from '@/shared/components/ol/ol-button'
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: { message: string } }
@@ -31,6 +31,7 @@ type Job = {
   mainFile: string
   createdAt: string
   artifacts: string[]
+  name?: string
   error?: { message: string }
 }
 
@@ -74,11 +75,12 @@ function pdf(api: string, job: Job) {
   return {
     url: api + '/jobs/' + job.id + '/artifact/diff.pdf',
     title:
+      job.name ||
       job.mainFile +
-      ' · ' +
-      job.fromSha.slice(0, 8) +
-      ' → ' +
-      job.toSha.slice(0, 8),
+        ' · ' +
+        job.fromSha.slice(0, 8) +
+        ' → ' +
+        job.toSha.slice(0, 8),
   }
 }
 
@@ -99,11 +101,20 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   const [fileError, setFileError] = useState('')
   const [engine, setEngine] = useState('auto')
   const [job, setJob] = useState<Job>()
+  const [nextName, setNextName] = useState('')
+  const [resultName, setResultName] = useState('')
+  const [nameError, setNameError] = useState('')
+  const [savingName, setSavingName] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [log, setLog] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [jobId, setJobId] = useState(() => sessionStorage.getItem(api))
   const running = busy || job?.status === 'running'
+  useEffect(() => {
+    setNameError('')
+    setResultName(job?.name || '')
+  }, [job?.id, job?.name])
   useEffect(() => {
     if (!job || previewWhenReady.current !== job.id || job.status === 'running')
       return
@@ -229,7 +240,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
     setError('')
     try {
       const result = await postJSON<Result<{ job: Job }>>(api + '/jobs', {
-        body: { source, fromRef, toRef, mainFile, engine },
+        body: { source, fromRef, toRef, mainFile, engine, name: nextName },
       })
       if (!result.ok) {
         setError(result.error.message)
@@ -239,12 +250,61 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
       onPreview?.(null)
       setJob(result.job)
       setLog('')
+      setNextName('')
       setJobId(result.job.id)
       sessionStorage.setItem(api, result.job.id)
     } catch {
       setError('差分生成を開始できませんでした。')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function saveName() {
+    if (!job) return
+    setSavingName(true)
+    setNameError('')
+    try {
+      const result = await postJSON<Result<{ job: Job }>>(
+        api + '/jobs/' + job.id + '/rename',
+        { body: { name: resultName } }
+      )
+      if (!result.ok) {
+        setNameError(result.error.message)
+        return
+      }
+      setJob(result.job)
+    } catch {
+      setNameError('名前を保存できませんでした。')
+    } finally {
+      setSavingName(false)
+    }
+  }
+
+  async function removeResult() {
+    if (!job || job.status === 'running') return
+    if (!window.confirm('保存した差分結果を削除しますか？')) return
+    setDeleting(true)
+    setError('')
+    try {
+      const result = await deleteJSON<
+        { ok: boolean; error?: { message: string } }
+      >(api + '/jobs/' + job.id)
+      if (!result.ok) {
+        setError(result.error?.message || '結果を削除できませんでした。')
+        return
+      }
+      setJob(undefined)
+      setJobId(null)
+      setLog('')
+      setResultName('')
+      setNameError('')
+      sessionStorage.removeItem(api)
+      onPreview?.(null)
+    } catch {
+      setError('結果を削除できませんでした。')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -411,6 +471,16 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
                 )}
               </select>
             </label>
+            <label className="col-12">
+              結果の名前（任意）
+              <input
+                className="form-control mt-1"
+                placeholder="例: 12/28 面談から 12/28 夜までの差分"
+                maxLength={120}
+                value={nextName}
+                onChange={e => setNextName(e.target.value)}
+              />
+            </label>
           </fieldset>
           {fileError && (
             <p className="text-danger" role="alert">
@@ -437,12 +507,50 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
       )}
       {job && (
         <section className="mt-3 border-top pt-3">
-          <strong
-            role="status"
-            className={job.error ? 'text-danger' : undefined}
-          >
-            {job.error?.message || (running ? job.stage : '差分を生成しました')}
-          </strong>
+          <div className="d-flex justify-content-between align-items-start gap-2">
+            <strong
+              role="status"
+              className={job.error ? 'text-danger' : undefined}
+            >
+              {job.error?.message || (running ? job.stage : '差分を生成しました')}
+            </strong>
+            <button
+              type="button"
+              className="btn btn-sm btn-link text-danger p-0 latexdiff-delete"
+              aria-label="保存した差分結果を削除"
+              title="保存した差分結果を削除"
+              onClick={removeResult}
+              disabled={running || deleting}
+            >
+              ✕
+            </button>
+          </div>
+          <label className="d-block small mt-2 mb-1">
+            結果の名前（任意）
+            <span className="d-flex gap-2 mt-1">
+              <input
+                className="form-control"
+                placeholder="例: 12/28 面談から 12/28 夜までの差分"
+                maxLength={120}
+                value={resultName}
+                onChange={e => setResultName(e.target.value)}
+                disabled={savingName}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary text-nowrap"
+                onClick={saveName}
+                disabled={savingName || resultName === (job.name || '')}
+              >
+                {savingName ? '保存中…' : '保存'}
+              </button>
+            </span>
+            {nameError && (
+              <span className="text-danger d-block mt-1" role="alert">
+                {nameError}
+              </span>
+            )}
+          </label>
           <p className="latexdiff-meta small my-2">
             {sourceLabel && `${sourceLabel} · `}
             {job.mainFile} · {new Date(job.createdAt).toLocaleString()} ·

@@ -11,6 +11,7 @@ import {
   isPlausibleRef,
   isProjectId,
   isSafeTexPath,
+  normalizeResultName,
 } from './LatexDiffUtil.mjs'
 
 const run = promisify(execFile)
@@ -429,6 +430,7 @@ export function createJobs(
     toRef,
     mainFile,
     engine,
+    name,
     source: requestedSource = 'auto',
   }) {
     if (
@@ -456,6 +458,7 @@ export function createJobs(
           unresolvedMessage(sourceId, !fromSha ? '比較元' : '比較先')
         )
       const id = randomBytes(16).toString('hex')
+      const cleanName = normalizeResultName(name)
       const job = {
         id,
         projectId,
@@ -470,6 +473,7 @@ export function createJobs(
         status: 'running',
         stage: sourceStage(sourceId),
         artifacts: [],
+        ...(cleanName ? { name: cleanName } : {}),
       }
       await fs.mkdir(Path.join(jobDataDir, id), {
         recursive: true,
@@ -506,5 +510,28 @@ export function createJobs(
     }
     return job
   }
-  return { refs, files, start, get, sweep }
+  async function rename({ projectId, jobId, name }) {
+    if (!isJobId(jobId)) return fail('保存結果が見つかりません。')
+    const job = await get({ projectId, jobId })
+    if (!job) return fail('保存期間が切れたか、保存結果が見つかりません。')
+    const cleanName = normalizeResultName(name)
+    if (cleanName) job.name = cleanName
+    else delete job.name
+    await save(job)
+    return { ok: true, job }
+  }
+  async function remove({ projectId, jobId }) {
+    if (!isJobId(jobId)) return fail('保存結果が見つかりません。')
+    const job = await get({ projectId, jobId })
+    if (!job) return fail('保存期間が切れたか、保存結果が見つかりません。')
+    if (job.status === 'running') {
+      return fail('生成中の結果はまだ削除できません。')
+    }
+    await fs.rm(Path.join(jobDataDir, jobId), { recursive: true, force: true })
+    await fs
+      .rm(Path.join(queueDir, jobId), { recursive: true, force: true })
+      .catch(() => {})
+    return { ok: true }
+  }
+  return { refs, files, start, get, sweep, rename, remove }
 }
