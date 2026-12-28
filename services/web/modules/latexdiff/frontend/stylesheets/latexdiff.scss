@@ -1,0 +1,48 @@
+.latexdiff-rail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--ide-rail-color);
+
+  .latexdiff-rail-body {
+    overflow: auto;
+    padding: 12px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  fieldset.row {
+    --bs-gutter-x: 0;
+    --bs-gutter-y: 12px;
+
+    label {
+      width: 100%;
+      font-weight: 500;
+    }
+  }
+
+  .form-control,
+  .form-select {
+    background-color: var(--bg-primary-themed);
+    color: var(--content-primary-themed);
+    border-color: var(--border-divider-themed);
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .latexdiff-generate {
+    width: 100%;
+  }
+  .latexdiff-note,
+  .latexdiff-meta {
+    color: var(--content-secondary-themed);
+  }
+  summary {
+    cursor: pointer;
+  }
+  pre {
+    white-space: pre-wrap;
+    color: inherit;
+  }
+}

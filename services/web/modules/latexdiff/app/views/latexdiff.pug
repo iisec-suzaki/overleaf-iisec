@@ -1,0 +1,14 @@
+extends ../../../../app/views/layout-react
+
+block entrypointVar
+	- entrypoint = 'modules/latexdiff/pages/project/latexdiff'
+
+block vars
+	- isWebsiteRedesign = true
+
+block append meta
+	meta(name='ol-latexDiffProjectId' data-type='string' content=project_id)
+
+block content
+	main#main-content.content.content-alt
+		#latexdiff-root

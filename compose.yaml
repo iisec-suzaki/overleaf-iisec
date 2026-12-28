@@ -19,6 +19,8 @@ services:
         OVERLEAF_BASE_TAG: local/overleaf-iisec-ja-base:latest
     restart: unless-stopped
     depends_on:
+      latexdiff:
+        condition: service_started
       mongo-init:
         condition: service_completed_successfully
       redis:
@@ -31,6 +33,10 @@ services:
     stop_grace_period: 60s
     volumes:
       - overleaf_data:/var/lib/overleaf
+      # latexdiff モジュール（issue #22）: git-bridge が持つプロジェクトの Git
+      # リポジトリを「読み取り専用」で参照します（git archive で読むだけ・書かない）。
+      - git_bridge_data:/var/lib/overleaf/git-repos:ro
+      - latexdiff_queue:/run/latexdiff
     environment:
       OVERLEAF_APP_NAME: Overleaf CE+ IISEC Edition
       OVERLEAF_SITE_URL: ${OVERLEAF_SITE_URL:-http://localhost:8080}
@@ -170,6 +176,7 @@ services:
       - git_bridge_data:/data/git-bridge
     environment:
       GIT_BRIDGE_ROOT_DIR: /data/git-bridge
+      GIT_BRIDGE_READER_GID: "33" # sharelatex の www-data
       # スナップショット API は web-api プロセス（3000）にあり、web（80）にはない。
       GIT_BRIDGE_API_BASE_URL: http://sharelatex:3000/api/v0
       GIT_BRIDGE_OAUTH2_SERVER: http://sharelatex
@@ -182,8 +189,32 @@ services:
       retries: 10
       start_period: 30s
 
-# 名前付き volume。コンテナを消してもデータ（プロジェクト・DB・用語集）は残ります。
+  # Web とは一時キューだけを共有。TeX は権限を落とし /tmp 内で実行する。
+  latexdiff:
+    image: local/overleaf-iisec-ja-base:latest
+    entrypoint: ["python3", "-I", "/worker.py"]
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, KILL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1
+    mem_limit: 1g
+    pids_limit: 64
+    tmpfs:
+      - /tmp:size=512m,mode=1777,nosuid,nodev,noexec
+    volumes:
+      - latexdiff_queue:/run/latexdiff
+      - ./services/web/modules/latexdiff/worker.py:/worker.py:ro
+
+# 永続データ用の volume と、差分生成専用の一時キュー。
 volumes:
+  latexdiff_queue:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=256m,uid=33,gid=33,mode=0700"
   overleaf_data:
   mongo_data:
   redis_data:

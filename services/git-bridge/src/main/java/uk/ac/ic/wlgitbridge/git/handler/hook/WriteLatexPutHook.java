@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.transport.PreReceiveHook;
 import org.eclipse.jgit.transport.ReceiveCommand;
 import org.eclipse.jgit.transport.ReceiveCommand.Result;
@@ -17,6 +19,7 @@ import uk.ac.ic.wlgitbridge.data.filestore.RawDirectory;
 import uk.ac.ic.wlgitbridge.git.exception.GitUserException;
 import uk.ac.ic.wlgitbridge.git.handler.hook.exception.ForcedPushException;
 import uk.ac.ic.wlgitbridge.git.handler.hook.exception.WrongBranchException;
+import uk.ac.ic.wlgitbridge.snapshot.TagAccessRequest;
 import uk.ac.ic.wlgitbridge.snapshot.push.exception.InternalErrorException;
 import uk.ac.ic.wlgitbridge.snapshot.push.exception.OutOfDateException;
 import uk.ac.ic.wlgitbridge.util.Log;
@@ -60,9 +63,22 @@ public class WriteLatexPutHook implements PreReceiveHook {
         "-> Handling {} commands in {}",
         receiveCommands.size(),
         receivePack.getRepository().getDirectory().getAbsolutePath());
+    Boolean tagAccess = null;
     for (ReceiveCommand receiveCommand : receiveCommands) {
       try {
-        handleReceiveCommand(oauth2, receivePack.getRepository(), receiveCommand);
+        Repository repo = receivePack.getRepository();
+        if (receiveCommand.getRefName().startsWith("refs/tags/")) {
+          if (tagAccess == null) {
+            tagAccess = canCreateTags(repo);
+          }
+          if (!tagAccess || !isHistoryTag(repo, receiveCommand)) {
+            receiveCommand.setResult(
+                Result.REJECTED_OTHER_REASON,
+                "Only editors can add new tags to commits already on the project branch");
+          }
+          continue;
+        }
+        handleReceiveCommand(oauth2, repo, receiveCommand);
       } catch (IOException e) {
         Log.error("IOException on pre receive", e);
         receivePack.sendError(e.getMessage());
@@ -89,6 +105,34 @@ public class WriteLatexPutHook implements PreReceiveHook {
         "-> Handled {} commands in {}",
         receiveCommands.size(),
         receivePack.getRepository().getDirectory().getAbsolutePath());
+  }
+
+  boolean canCreateTags(Repository repo) {
+    if (oauth2.isEmpty()) return false;
+    try {
+      new TagAccessRequest(oauth2.get(), repo.getWorkTree().getName())
+          .request()
+          .get(10, TimeUnit.SECONDS);
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+      return false;
+    }
+  }
+
+  static boolean isHistoryTag(Repository repo, ReceiveCommand command) throws IOException {
+    if (command.getType() != ReceiveCommand.Type.CREATE) return false;
+    String name = command.getRefName().substring("refs/tags/".length());
+    if (!name.matches("[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}")
+        || name.equals("HEAD")
+        || name.equals(repo.getBranch())
+        || name.matches("[0-9a-fA-F]{4,40}")) return false;
+    try (RevWalk walk = new RevWalk(repo)) {
+      return walk.isMergedInto(
+          walk.parseCommit(command.getNewId()), walk.parseCommit(repo.resolve("HEAD")));
+    }
   }
 
   private void handleSnapshotPostException(

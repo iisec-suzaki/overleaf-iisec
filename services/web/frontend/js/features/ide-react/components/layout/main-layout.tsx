@@ -9,7 +9,12 @@ import { EditingPausedBanner } from '../toolbar/editing-paused-banner'
 import { useTranslation } from 'react-i18next'
 import { usePdfPane } from '@/features/ide-react/hooks/use-pdf-pane'
 import { useLayoutContext } from '@/shared/context/layout-context'
-import { ElementType, useState } from 'react'
+import PdfArtifactPreview from '@/features/pdf-preview/components/pdf-artifact-preview'
+import {
+  PdfArtifactContext,
+  type PdfArtifact,
+} from '../../context/pdf-artifact-context'
+import { ElementType, useCallback, useState } from 'react'
 import EditorPanel from '../editor/editor-panel'
 import { useRailContext } from '../../context/rail-context'
 import HistoryContainer from '@/features/ide-react/components/history-container'
@@ -39,6 +44,15 @@ export default function MainLayout() {
   } = usePdfPane()
   const { view, pdfLayout } = useLayoutContext()
 
+  const [artifact, setArtifact] = useState<PdfArtifact | null>(null)
+  const showArtifact = useCallback(
+    (next: PdfArtifact | null) => {
+      if (next) setIsPdfOpen(true)
+      setArtifact(next)
+    },
+    [setIsPdfOpen]
+  )
+
   const editorIsOpen =
     view === 'editor' || view === 'file' || pdfLayout === 'sideBySide'
 
@@ -56,7 +70,9 @@ export default function MainLayout() {
             'ide-panel-group-resizing': resizing || railResizing,
           })}
         >
-          <RailLayout />
+          <PdfArtifactContext.Provider value={showArtifact}>
+            <RailLayout />
+          </PdfArtifactContext.Provider>
           <Panel id="ide-redesign-editor-and-pdf-panel" order={2}>
             <HistoryContainer />
             <PanelGroup
@@ -98,7 +114,7 @@ export default function MainLayout() {
                   tooltipWhenOpen={t('tooltip_hide_pdf')}
                   tooltipWhenClosed={t('tooltip_show_pdf')}
                 />
-                {pdfLayout === 'sideBySide' && (
+                {!artifact && pdfLayout === 'sideBySide' && (
                   <div className="synctex-controls">
                     <DefaultSynctexControl />
                   </div>
@@ -119,8 +135,16 @@ export default function MainLayout() {
                 tagName="section"
                 aria-label={t('pdf_preview')}
               >
-                <PdfPreview />
-                {pdfLayout === 'flat' && view === 'pdf' && (
+                {artifact ? (
+                  <PdfArtifactPreview
+                    key={artifact.url}
+                    artifact={artifact}
+                    onClose={() => setArtifact(null)}
+                  />
+                ) : (
+                  <PdfPreview />
+                )}
+                {!artifact && pdfLayout === 'flat' && view === 'pdf' && (
                   <div className="synctex-controls" hidden>
                     <DefaultSynctexControl />
                   </div>

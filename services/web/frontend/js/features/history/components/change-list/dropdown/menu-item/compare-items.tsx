@@ -4,6 +4,7 @@ import { UpdateRange } from '../../../../services/types/update'
 import Compare from './compare'
 import MaterialIcon from '../../../../../../shared/components/material-icon'
 import { ItemSelectionState } from '../../../../utils/history-details'
+import { GenerateLatexDiffIconButton } from './generate-latex-diff'
 
 type CompareItemsProps = {
   updateRange: UpdateRange
@@ -26,40 +27,52 @@ function CompareItems({
   return (
     <>
       {selectionState === 'belowSelected' ? (
-        <Compare
-          comparisonRange={{
-            fromV: updateRange.fromV,
-            toV: selRange.toV,
-            fromVTimestamp: updateRange.fromVTimestamp,
-            toVTimestamp: selRange.toVTimestamp,
-          }}
-          closeDropdown={closeDropdown}
-          tooltipDescription={t('history_compare_from_this_version')}
-          icon={
-            <MaterialIcon
-              type="align_end"
-              className="history-dropdown-icon pb-1"
-            />
-          }
-        />
+        <>
+          <Compare
+            comparisonRange={{
+              fromV: updateRange.fromV,
+              toV: selRange.toV,
+              fromVTimestamp: updateRange.fromVTimestamp,
+              toVTimestamp: selRange.toVTimestamp,
+            }}
+            closeDropdown={closeDropdown}
+            tooltipDescription={t('history_compare_from_this_version')}
+            icon={
+              <MaterialIcon
+                type="align_end"
+                className="history-dropdown-icon pb-1"
+              />
+            }
+          />
+          <GenerateLatexDiffIconButton
+            fromV={updateRange.fromV}
+            toV={selRange.toV}
+          />
+        </>
       ) : null}
       {selectionState === 'aboveSelected' ? (
-        <Compare
-          comparisonRange={{
-            fromV: selRange.fromV,
-            toV: updateRange.toV,
-            fromVTimestamp: selRange.fromVTimestamp,
-            toVTimestamp: updateRange.toVTimestamp,
-          }}
-          closeDropdown={closeDropdown}
-          tooltipDescription={t('history_compare_up_to_this_version')}
-          icon={
-            <MaterialIcon
-              type="align_start"
-              className="history-dropdown-icon pt-1"
-            />
-          }
-        />
+        <>
+          <Compare
+            comparisonRange={{
+              fromV: selRange.fromV,
+              toV: updateRange.toV,
+              fromVTimestamp: selRange.fromVTimestamp,
+              toVTimestamp: updateRange.toVTimestamp,
+            }}
+            closeDropdown={closeDropdown}
+            tooltipDescription={t('history_compare_up_to_this_version')}
+            icon={
+              <MaterialIcon
+                type="align_start"
+                className="history-dropdown-icon pt-1"
+              />
+            }
+          />
+          <GenerateLatexDiffIconButton
+            fromV={selRange.fromV}
+            toV={updateRange.toV}
+          />
+        </>
       ) : null}
     </>
   )

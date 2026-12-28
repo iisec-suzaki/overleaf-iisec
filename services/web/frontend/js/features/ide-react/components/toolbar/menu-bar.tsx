@@ -106,7 +106,10 @@ export const ToolbarMenuBar = () => {
       // placement + smart_toy mark). It is contributed by modules/llm through
       // the `insertMenuSections` overleafModuleImports hook; CommandDropdown
       // filters out unregistered commands, so non-LLM deployments never see it.
-      { id: 'file-tools', children: ['show_version_history', 'word_count'] },
+      {
+        id: 'file-tools',
+        children: ['show_version_history', 'word_count', 'latexdiff'],
+      },
       { id: 'submit', children: ['submit-project', 'manage-template'] },
       {
         id: 'file-download',

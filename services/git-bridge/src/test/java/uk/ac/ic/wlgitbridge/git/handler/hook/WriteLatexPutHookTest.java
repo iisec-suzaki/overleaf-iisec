@@ -80,6 +80,31 @@ public class WriteLatexPutHookTest {
   }
 
   @Test
+  public void historyTagsMustBeNewAndPointToSyncedCommits() throws Exception {
+    try (Git git = Git.init().setDirectory(tmpFolder.newFolder()).call()) {
+      Repository repo = git.getRepository();
+      ObjectId first = git.commit().setMessage("first").setAllowEmpty(true).call();
+      ObjectId annotated = git.tag().setName("sample").setMessage("sample").call().getObjectId();
+      ObjectId second = git.commit().setMessage("second").setAllowEmpty(true).call();
+      ObjectId zero = ObjectId.zeroId();
+      String tag = "refs/tags/v1.0";
+      assertTrue(WriteLatexPutHook.isHistoryTag(repo, new ReceiveCommand(zero, first, tag)));
+      assertTrue(WriteLatexPutHook.isHistoryTag(repo, new ReceiveCommand(zero, annotated, tag)));
+      assertFalse(WriteLatexPutHook.isHistoryTag(repo, new ReceiveCommand(first, second, tag)));
+      assertFalse(WriteLatexPutHook.isHistoryTag(repo, new ReceiveCommand(first, zero, tag)));
+      git.checkout().setName(first.name()).call();
+      assertFalse(WriteLatexPutHook.isHistoryTag(repo, new ReceiveCommand(zero, second, tag)));
+    }
+  }
+
+  @Test
+  public void unauthorisedTagsAreRejected() {
+    when(receiveCommand.getRefName()).thenReturn("refs/tags/v1.0");
+    hook.onPreReceive(receivePack, Collections.singletonList(receiveCommand));
+    verify(receiveCommand).setResult(eq(Result.REJECTED_OTHER_REASON), anyString());
+  }
+
+  @Test
   public void wrongBranchIsRejected() {
     when(receiveCommand.getRefName()).thenReturn("refs/heads/feature-branch");
 

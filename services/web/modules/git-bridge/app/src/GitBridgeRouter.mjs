@@ -17,6 +17,11 @@ export default {
     logger.debug({}, 'Init git-bridge router')
 
 // Called by git-bridge served by web-api
+    privateApiRouter.get(
+      '/api/v0/docs/:project_id/tag-access',
+      ensureTokenProjectAccess('write'),
+      (req, res) => res.json({ allowed: true })
+    )
     privateApiRouter.get('/api/v0/docs/:project_id',
       ensureTokenProjectAccess('read'),
       GitBridgeController.getDoc
