@@ -183,6 +183,250 @@ def run(args, cwd, log, timeout, stdout=None):
         raise ValueError(f"{args[0]} が失敗しました（終了コード {code}）")
 
 
+
+_JAPANESE_SCRIPT_RANGES = (
+    ("han", ((0x4E00, 0x9FFF), (0x3400, 0x4DBF), (0x20000, 0x2FFFF), (0xF900, 0xFAFF))),
+    ("hira", ((0x3040, 0x309F),)),
+    ("kata", ((0x30A0, 0x30FF),)),
+)
+_DIFF_MACRO = re.compile(
+    r"\\(DIFdel|DIFadd)(FL)?\{|\\(DIFdel|DIFadd)(beginFL|endFL|begin|end)\b"
+)
+_WS_ONLY = re.compile(r"^\s*$")
+_BLANK_LINE = re.compile(r"\n\s*\n")
+
+
+def _japanese_script(char):
+    code = ord(char)
+    if char == "\u3005" or char == "\u3006":
+        return "han"
+    if char == "\u30fb":
+        return "kata"
+    for name, ranges in _JAPANESE_SCRIPT_RANGES:
+        if any(lo <= code <= hi for lo, hi in ranges):
+            return name
+    return None
+
+
+def _tokenize_diff(body):
+    tokens = []
+    pos = 0
+    while pos < len(body):
+        match = _DIFF_MACRO.search(body, pos)
+        if not match:
+            chunk = body[pos:]
+            if chunk:
+                if tokens and tokens[-1]["kind"] == "plain":
+                    tokens[-1]["text"] += chunk
+                else:
+                    tokens.append({"kind": "plain", "text": chunk})
+            break
+        if match.start() > pos:
+            chunk = body[pos:match.start()]
+            if tokens and tokens[-1]["kind"] == "plain":
+                tokens[-1]["text"] += chunk
+            else:
+                tokens.append({"kind": "plain", "text": chunk})
+        if match.group(1):
+            kind = "add" if match.group(1) == "DIFadd" else "del"
+            brace = match.end() - 1
+            end = _matching_delimiter(body, brace, "{", "}")
+            if end < 0:
+                raise ValueError("DIF マクロの括弧が対応していません")
+            if match.group(2):
+                tokens.append({"kind": "raw", "text": body[match.start():end + 1]})
+            else:
+                tokens.append({"kind": kind, "text": body[brace + 1:end]})
+            pos = end + 1
+        else:
+            marker = match.group(3)
+            if "FL" in marker:
+                tokens.append({"kind": "raw", "text": match.group(0)})
+                pos = match.end()
+            else:
+                pos = match.end()
+                ws_start = pos
+                while pos < len(body) and body[pos].isspace():
+                    pos += 1
+                whitespace = body[ws_start:pos]
+                if whitespace and _BLANK_LINE.search(whitespace):
+                    tokens.append({"kind": "plain", "text": "\n\n"})
+    merged = []
+    for token in tokens:
+        if token["kind"] == "plain" and merged and merged[-1]["kind"] == "plain":
+            merged[-1]["text"] += token["text"]
+        else:
+            merged.append(token)
+    return merged
+
+
+def _postprocess_japanese_diff(body):
+    tokens = _tokenize_diff(body)
+    old_stream = []
+    new_stream = []
+    plain_positions = []
+    for token_index, token in enumerate(tokens):
+        kind = token["kind"]
+        if kind == "del":
+            for char in token["text"]:
+                old_stream.append((char, True))
+        elif kind == "add":
+            for char in token["text"]:
+                new_stream.append((char, True))
+        elif kind == "plain":
+            for char_index, char in enumerate(token["text"]):
+                old_stream.append((char, False))
+                new_stream.append((char, False))
+                plain_positions.append(
+                    (token_index, char_index, char, len(old_stream) - 1, len(new_stream) - 1)
+                )
+
+    def run_contains_change(stream, position, script):
+        if script is None:
+            return False
+        left = position
+        while left > 0:
+            previous = stream[left - 1][0]
+            if _japanese_script(previous) == script and not previous.isspace():
+                left -= 1
+            else:
+                break
+        right = position
+        while right + 1 < len(stream):
+            following = stream[right + 1][0]
+            if _japanese_script(following) == script and not following.isspace():
+                right += 1
+            else:
+                break
+        return any(stream[index][1] for index in range(left, right + 1))
+
+    absorbed = {}
+    for token_index, char_index, char, old_pos, new_pos in plain_positions:
+        script = _japanese_script(char)
+        if script is None:
+            continue
+        absorbed[(token_index, char_index)] = (
+            run_contains_change(old_stream, old_pos, script)
+            or run_contains_change(new_stream, new_pos, script)
+        )
+
+    segments = []
+    for token_index, token in enumerate(tokens):
+        kind = token["kind"]
+        if kind in ("del", "add"):
+            segments.append((kind, token["text"]))
+            continue
+        if kind == "raw":
+            segments.append(("boundary", token["text"]))
+            continue
+        current = ""
+        current_absorbed = None
+        parts = []
+        for char_index, char in enumerate(token["text"]):
+            is_absorbed = (
+                absorbed.get((token_index, char_index), False)
+                and _japanese_script(char) is not None
+            )
+            if current_absorbed is None:
+                current = char
+                current_absorbed = is_absorbed
+            elif current_absorbed == is_absorbed:
+                current += char
+            else:
+                parts.append((current_absorbed, current))
+                current = char
+                current_absorbed = is_absorbed
+        if current:
+            parts.append((current_absorbed, current))
+        for is_absorbed, part in parts:
+            if is_absorbed:
+                segments.append(("both", part))
+            elif _WS_ONLY.match(part):
+                segments.append(("ws", part))
+            else:
+                segments.append(("boundary", part))
+
+    output = []
+    cluster = []
+
+    def flush_cluster():
+        if not cluster:
+            return
+        old_text = []
+        new_text = []
+        has_del = False
+        has_add = False
+        for segment_kind, text in cluster:
+            if segment_kind == "del":
+                old_text.append(text)
+                has_del = True
+            elif segment_kind == "add":
+                new_text.append(text)
+                has_add = True
+            elif segment_kind == "both":
+                old_text.append(text)
+                new_text.append(text)
+                has_del = True
+                has_add = True
+        piece = ""
+        if has_del and old_text:
+            piece += "\\DIFdelbegin \\DIFdel{" + "".join(old_text) + "}\\DIFdelend"
+        if has_add and new_text:
+            if piece:
+                piece += " "
+            piece += "\\DIFaddbegin \\DIFadd{" + "".join(new_text) + "}\\DIFaddend"
+        if piece:
+            output.append(piece + " ")
+        cluster.clear()
+
+    for kind, text in segments:
+        if kind in ("del", "add", "both"):
+            cluster.append((kind, text))
+        elif kind == "ws":
+            if cluster:
+                if _BLANK_LINE.search(text):
+                    flush_cluster()
+                    output.append(text)
+            else:
+                output.append(text)
+        else:
+            flush_cluster()
+            output.append(text)
+    flush_cluster()
+    return "".join(output)
+
+
+def postprocess_japanese_diff(text):
+    marker = r"\begin{document}"
+    start = text.find(marker)
+    if start < 0:
+        return text
+    body_start = start + len(marker)
+    body = text[body_start:]
+    head = text[:body_start]
+    return head + _postprocess_japanese_diff(body)
+
+
+def maybe_postprocess_japanese_diff(job, style, extra_options, log):
+    effective_style = style or "CFONT"
+    for option in extra_options:
+        if option.startswith("--type="):
+            effective_style = option.split("=", 1)[1]
+    if effective_style != "CFONT" or "--no-del" in extra_options:
+        return
+    try:
+        raw_bytes = (job / "diff.tmp").read_bytes()
+        raw = raw_bytes.decode("utf-8", errors="surrogateescape")
+        fixed = postprocess_japanese_diff(raw)
+        if fixed != raw:
+            (job / "diff.tmp").write_bytes(
+                fixed.encode("utf-8", errors="surrogateescape")
+            )
+    except Exception:
+        log.write(b"\nJapanese diff postprocessing failed; keeping original.\n")
+        traceback.print_exc()
+
+
 def compile_diff(job, work, log):
     meta = json.loads((job / "request.json").read_text())
     main = Path(meta["mainFile"])
@@ -219,6 +463,7 @@ def compile_diff(job, work, log):
              "--graphics-markup=none", f"--type={style}",
              *extra_options, str(old), str(new)],
             cwd, log, 120, tex)
+    maybe_postprocess_japanese_diff(job, style, extra_options, log)
     (job / "diff.tmp").rename(job / "diff.tex")
     for extension in ("pdf", "aux", "log", "dvi", "xdv", "fls", "fdb_latexmk", "bbl", "tex"):
         (cwd / ("diff." + extension)).unlink(missing_ok=True)
