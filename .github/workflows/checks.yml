@@ -1,0 +1,182 @@
+name: checks
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        type: string
+        required: true
+  workflow_dispatch:
+  schedule:
+    - cron: '17 19 * * 6' # 日曜 04:17 JST
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REVISIONS: ${{ fromJSON(inputs.plan || '{}').range }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test build and check selection
+        run: python3 -B .github/scripts/test_build_targets.py
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.9 .github/workflows/*.yml
+      - name: Compose
+        if: ${{ !cancelled() }}
+        env:
+          OVERLEAF_INVITE_TOKEN_SECRET: ci-placeholder
+          OVERLEAF_LAN_IP: 192.0.2.1
+          OVERLEAF_TAILSCALE_IP: 192.0.2.2
+        run: |
+          docker compose --env-file /dev/null -f compose.yaml config -q
+          for overlay in compose.lan.yaml compose.restore.yaml; do
+            docker compose --env-file /dev/null -f compose.yaml -f "$overlay" config -q
+          done
+      - name: Ruff
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/lint.sh ruff
+      - name: ShellCheck
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/lint.sh shell
+      - name: Hadolint
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/lint.sh docker
+      - name: Local Markdown links
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/lint.sh links
+      - name: Gitleaks
+        if: ${{ !cancelled() }}
+        run: |
+          args=(git --log-opts="${REVISIONS:---all}")
+          docker run --rm --network none -v "$PWD:/repo:ro" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            zricethezav/gitleaks:v8.24.3 "${args[@]}" --redact --no-banner .
+
+  dependencies:
+    if: ${{ !inputs.plan || fromJSON(inputs.plan).dependencies }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Trivy
+        env:
+          REVISIONS: ${{ fromJSON(inputs.plan || '{}').range }}
+        run: python3 .github/scripts/dependencies.py
+
+  external-links:
+    if: ${{ !inputs.plan }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: lychee
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            lycheeverse/lychee@sha256:8ee9f98d9812310c5b20b14b8f805df0360acce988ea3cb50fcb3a6a8505643f \
+            --exclude-all-private --no-progress --max-retries 2 README.md 'doc/**/*.md' 'docs/**/*.md'
+
+  translation:
+    if: ${{ !inputs.plan || fromJSON(inputs.plan).translation }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          docker build -t translation-test translation-service
+          docker run --rm --network none -v "$PWD/translation-service/tests:/app/tests:ro" \
+            translation-test python -B -m unittest discover -v -s tests
+
+  bridge:
+    if: ${{ !inputs.plan || fromJSON(inputs.plan).bridge }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -v -s services/git-bridge/tests
+      - run: docker build --target test -f services/git-bridge/Dockerfile.local services/git-bridge
+
+  japanese-pdf:
+    if: ${{ !inputs.plan || fromJSON(inputs.plan).tex }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-lang-japanese texlive-luatex texlive-latex-extra texlive-fonts-recommended poppler-utils
+      - name: Compile and verify Japanese text
+        run: bash .github/scripts/japanese-pdf.sh
+
+  web:
+    if: ${{ !inputs.plan || fromJSON(inputs.plan).web }}
+    # Playwright 1.56.1 は Ubuntu 26.04 に Chromium の依存関係を導入できない。
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FULL_WEB: ${{ !inputs.plan }}
+      MONGO_URL: mongodb://127.0.0.1/test-overleaf
+      YARN_NODE_LINKER: node-modules
+      CYPRESS_INSTALL_BINARY: '0'
+      REVISIONS: ${{ fromJSON(inputs.plan || '{}').range }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: install
+        run: |
+          corepack enable
+          yarn workspaces focus overleaf @overleaf/web
+      - name: ESLint
+        run: bash .github/scripts/lint.sh eslint
+      - name: Offline module tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: services/web
+        run: node --test --test-force-exit modules/*/app/test/*.test.mjs
+      - name: LLM frontend
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: services/web
+        run: NODE_ENV=development yarn vitest run --config vitest.llm-frontend.config.js
+      - name: Start disposable test databases
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run -d --rm -p 127.0.0.1:27017:27017 mongo:8.0
+          docker run -d --rm -p 127.0.0.1:6379:6379 redis:7.4
+      - name: Web backend
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: services/web
+        timeout-minutes: 20
+        run: bash ../../.github/scripts/web-tests.sh backend
+      - name: Web frontend
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: services/web
+        timeout-minutes: 10
+        run: bash ../../.github/scripts/web-tests.sh frontend
+      - name: Semantic Reader in Chromium
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node .github/scripts/reader.cjs

@@ -18,3 +18,6 @@ data/
 .yarn/cache/
 .yarn/unplugged/
 *.log
+
+# Git Bridge は独立したコンテキストでビルドする。Web の Git 連携モジュールは services/web/ にある。
+services/git-bridge/

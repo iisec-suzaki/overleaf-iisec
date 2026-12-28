@@ -3,7 +3,7 @@ const { merge } = require('@overleaf/settings/merge')
 const {
   DEFAULT_TEXT_EXTENSIONS,
   DEFAULT_EDITABLE_FILENAMES,
-} = require('overleaf-editor-core/lib/text_file_defaults')
+} = require('overleaf-editor-core/lib/text_file_defaults.js')
 
 let defaultFeatures, siteUrl
 

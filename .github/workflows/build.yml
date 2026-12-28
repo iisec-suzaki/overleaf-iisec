@@ -19,9 +19,47 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ベースイメージの存在確認と、缺失時の再生成。通常は「既存を発見して即終了」の
-  # 軽量チェックだけで、アプリ変更ではベースは一切再ビルドされません。
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      checks: ${{ steps.targets.outputs.checks }}
+      app: ${{ steps.targets.outputs.app }}
+      translation: ${{ steps.targets.outputs.translation }}
+      git-bridge: ${{ steps.targets.outputs.git-bridge }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      # 先行する push の失敗・キャンセル分も含めて判定する。
+      - id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty') || sha=''
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - id: targets
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          LAST_SUCCESS_SHA: ${{ steps.previous.outputs.sha }}
+        run: python3 .github/scripts/build_targets.py | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  checks:
+    needs: changes
+    uses: ./.github/workflows/checks.yml
+    with:
+      plan: ${{ needs.changes.outputs.checks }}
+
   base:
+    needs: [changes, checks]
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -61,6 +99,8 @@ jobs:
 
   # 翻訳サービス（FastAPI）。base イメージに依存しません。
   translation:
+    needs: [changes, checks]
+    if: needs.changes.outputs.translation == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -80,6 +120,8 @@ jobs:
   # （docker-container ドライバーは -f をリポジトリルート基準で解決するため、
   #  context 基準の「Dockerfile.local」だけだと見つかりません）。
   git-bridge:
+    needs: [changes, checks]
+    if: needs.changes.outputs.git-bridge == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
