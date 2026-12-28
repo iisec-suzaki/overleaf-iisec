@@ -68,7 +68,7 @@ function revisionGroups(refs: Revision[], source: string) {
         latest: source === 'history' ? '最新の版' : '最新のコミット',
         tag: 'タグ',
         branch: 'ブランチ',
-        label: '保存ラベル',
+        label: 'タグ',
         version: '履歴の版',
         commit: 'コミット',
       }) as Record<string, string>
@@ -390,7 +390,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
 
   const note =
     source === 'history'
-      ? 'Overleaf 内部履歴の版番号（v123 / latest）または保存ラベルを選びます。'
+      ? 'Overleaf 内部履歴の版番号（v123 / latest）またはタグ（保存ラベル）を選びます。'
       : source === 'github'
         ? 'GitHub のブランチ・タグ・コミット ID を指定します。'
         : 'タグまたはコミット ID を指定します。最新の編集を含めるには Git で fetch してください。'

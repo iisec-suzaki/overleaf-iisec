@@ -6,6 +6,7 @@ import { updateRangeForUpdate } from '../../../utils/history-details'
 import CompareDropDownItem from './menu-item/compare-dropdown-item'
 import { useHistoryContext } from '../../../context/history-context'
 import MaterialIcon from '../../../../../shared/components/material-icon'
+import GenerateLatexDiffItem from './menu-item/generate-latex-diff'
 
 type VersionDropdownContentAllHistoryProps = {
   update: LoadedUpdate
@@ -55,6 +56,11 @@ function CompareVersionDropdownContentAllHistory({
         icon={
           <MaterialIcon type="align_end" className="history-dropdown-icon" />
         }
+      />
+      <GenerateLatexDiffItem
+        fromV={updateRange.fromV}
+        toV={selRange.toV}
+        closeDropdown={closeDropdown}
       />
     </>
   )
@@ -109,6 +115,11 @@ function CompareVersionDropdownContentLabelsList({
         icon={
           <MaterialIcon type="align_end" className="history-dropdown-icon" />
         }
+      />
+      <GenerateLatexDiffItem
+        fromV={version}
+        toV={selRange.toV}
+        closeDropdown={closeDropdownLabels}
       />
     </>
   )
