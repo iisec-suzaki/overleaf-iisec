@@ -9,7 +9,9 @@ import {
   isProjectId,
   isSafeProjectPath,
   isSafeTexPath,
+  normalizeMarkupStyle,
   normalizeResultName,
+  parseExtraArgs,
   parseHistoryId,
   parseHistoryRef,
 } from '../src/LatexDiffUtil.mjs'
@@ -89,4 +91,28 @@ test('normalizeResultName keeps Japanese aliases and collapses controls', () => 
   assert.equal(normalizeResultName(''), '')
   assert.equal(normalizeResultName('あ'.repeat(130)).length, 120)
   assert.equal(normalizeResultName(null), '')
+})
+
+test('normalizeMarkupStyle defaults and accepts only known styles', () => {
+  assert.equal(normalizeMarkupStyle(undefined), 'UNDERLINE')
+  assert.equal(normalizeMarkupStyle('cfont'), 'CFONT')
+  assert.equal(normalizeMarkupStyle('BOLD'), 'BOLD')
+  assert.equal(normalizeMarkupStyle('UNKNOWN'), null)
+  assert.equal(normalizeMarkupStyle(123), null)
+})
+
+test('parseExtraArgs accepts safe latexdiff flags and rejects paths/injection', () => {
+  assert.deepEqual(parseExtraArgs(''), [])
+  assert.deepEqual(
+    parseExtraArgs('--math-markup=off --no-del --type=CFONT'),
+    ['--math-markup=off', '--no-del', '--type=CFONT']
+  )
+  assert.deepEqual(parseExtraArgs('--graphics-markup=new-only --no-label'), [
+    '--graphics-markup=new-only',
+    '--no-label',
+  ])
+  assert.equal(parseExtraArgs('--preamble=/etc/passwd'), null)
+  assert.equal(parseExtraArgs('--math-markup=bad'), null)
+  assert.equal(parseExtraArgs('--type=BAD'), null)
+  assert.equal(parseExtraArgs('--no-del;rm -rf /'), null)
 })

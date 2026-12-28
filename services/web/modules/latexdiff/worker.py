@@ -78,8 +78,11 @@ def compile_diff(job, work, log):
         # --graphics-markup=none: 図のハイライト用 \\let\\includegraphics が
         # \\DIFaddbeginFL に入り、表の \\multicolumn で Misplaced \\omit に
         # なるのを防ぐ（latexdiff --help の work-around 指定）。
+        style = meta.get("style") or "UNDERLINE"
+        extra_options = meta.get("extraOptions") or []
         run(["latexdiff", "--encoding=utf8", "--flatten",
-             "--graphics-markup=none", str(old), str(new)],
+             "--graphics-markup=none", f"--type={style}",
+             *extra_options, str(old), str(new)],
             cwd, log, 120, tex)
     (job / "diff.tmp").rename(job / "diff.tex")
     for extension in ("pdf", "aux", "log", "dvi", "xdv", "fls", "fdb_latexmk", "bbl", "tex"):

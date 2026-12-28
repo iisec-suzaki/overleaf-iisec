@@ -111,6 +111,65 @@ export function normalizeResultName(value) {
   return Array.from(text).slice(0, 120).join('').trim()
 }
 
+/** latexdiff `--type` の markup style 一覧（ヘルプ記載の全種）。 */
+export const MARKUP_STYLES = [
+  'UNDERLINE',
+  'CTRADITIONAL',
+  'TRADITIONAL',
+  'CFONT',
+  'FONTSTRIKE',
+  'INVISIBLE',
+  'CHANGEBAR',
+  'CCHANGEBAR',
+  'CULINECHBAR',
+  'CFONTCHBAR',
+  'BOLD',
+  'PDFCOMMENT',
+  'LUAUNDERLINE',
+]
+
+/** `style` を検証・正規化します。未指定は既定の UNDERLINE にします。 */
+export function normalizeMarkupStyle(value) {
+  if (value === undefined || value === null || value === '') return 'UNDERLINE'
+  if (typeof value !== 'string') return null
+  const style = value.trim().toUpperCase()
+  return MARKUP_STYLES.includes(style) ? style : null
+}
+
+const EXTRA_FLAGS = new Set([
+  '--no-del',
+  '--no-label',
+  '--no-links',
+  '--allow-spaces',
+  '--disable-citation-markup',
+  '--disable-auto-mbox',
+])
+
+const EXTRA_VALUE_PATTERNS = [
+  /^--type=(UNDERLINE|CTRADITIONAL|TRADITIONAL|CFONT|FONTSTRIKE|INVISIBLE|CHANGEBAR|CCHANGEBAR|CULINECHBAR|CFONTCHBAR|BOLD|PDFCOMMENT|LUAUNDERLINE)$/,
+  /^--math-markup=(off|whole|coarse|fine|[0-3])$/i,
+  /^--graphics-markup=(none|off|new-only|both|[0-2])$/i,
+  /^--floattype=(FLOATSAFE|TRADITIONALSAFE|IDENTICAL)$/,
+  /^--ignore-macro=[A-Za-z][A-Za-z0-9*+._-]{0,80}$/,
+]
+
+/**
+ * 追加の latexdiff 引数を空白区切りトークン列へ分解し、安全な既知オプション
+ * だけを許可します。パスを読む `--preamble=` 等・シェル注入を防ぎます。
+ * 未指定は `[]`、不正なトークンがあれば null。
+ */
+export function parseExtraArgs(value) {
+  if (value === undefined || value === null || value === '') return []
+  if (typeof value !== 'string') return null
+  const tokens = value.trim().split(/\s+/).filter(Boolean)
+  for (const token of tokens) {
+    if (EXTRA_FLAGS.has(token)) continue
+    if (EXTRA_VALUE_PATTERNS.some(pattern => pattern.test(token))) continue
+    return null
+  }
+  return tokens
+}
+
 /** ダウンロードを許可する成果物名（この 3 種以外には job ディレクトリ内も見せない）。 */
 export const ARTIFACT_NAMES = ['diff.tex', 'diff.pdf', 'log.txt']
 

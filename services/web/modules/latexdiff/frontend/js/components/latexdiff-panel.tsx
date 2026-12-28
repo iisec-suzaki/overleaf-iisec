@@ -2,6 +2,12 @@ import type { PdfArtifact } from '@/features/ide-react/context/pdf-artifact-cont
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { deleteJSON, getJSON, postJSON } from '@/infrastructure/fetch-json'
 import OLButton from '@/shared/components/ol/ol-button'
+import LatexDiffOptionsModal from './latexdiff-options-modal'
+import {
+  loadLatexDiffOptions,
+  saveLatexDiffOptions,
+  type LatexDiffOptions,
+} from '@/shared/utils/latex-diff-options'
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: { message: string } }
 type SavedJobsResult =
@@ -108,6 +114,10 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   const previewWhenReady = useRef<string | null>(null)
   const loadedSource = useRef<string | null>(null)
   const [sources, setSources] = useState<Source[]>([])
+  const [options, setOptions] = useState<LatexDiffOptions>(() =>
+    loadLatexDiffOptions(projectId)
+  )
+  const [showOptions, setShowOptions] = useState(false)
   const [source, setSource] = useState('')
   const [refs, setRefs] = useState<Revision[]>([])
   const [refsError, setRefsError] = useState('')
@@ -281,7 +291,16 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
     setError('')
     try {
       const result = await postJSON<Result<{ job: Job }>>(api + '/jobs', {
-        body: { source, fromRef, toRef, mainFile, engine, name: nextName },
+        body: {
+          source,
+          fromRef,
+          toRef,
+          mainFile,
+          engine,
+          name: nextName,
+          style: options.style,
+          extraArgs: options.extraArgs,
+        },
       })
       if (!result.ok) {
         setError(result.error.message)
@@ -455,6 +474,16 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
           </select>
         </label>
       )}
+      <OLButton
+        className="latexdiff-options-button w-100 mb-2"
+        variant="secondary"
+        size="sm"
+        onClick={() => setShowOptions(true)}
+        disabled={running}
+      >
+        表示スタイル・引数（{options.style}
+        {options.extraArgs.trim() ? ' + 追加引数' : ''}）
+      </OLButton>
       <p className="latexdiff-note small mb-3">{note}</p>
       {refsError ? (
         <div role="alert" className="alert alert-warning">
@@ -757,6 +786,15 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
           </ul>
         </section>
       )}
+      <LatexDiffOptionsModal
+        show={showOptions}
+        options={options}
+        onHide={() => setShowOptions(false)}
+        onSave={next => {
+          setOptions(next)
+          saveLatexDiffOptions(projectId, next)
+        }}
+      />
     </>
   )
 }

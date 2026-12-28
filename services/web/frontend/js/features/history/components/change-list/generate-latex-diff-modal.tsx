@@ -10,6 +10,7 @@ import OLFormControl from '@/shared/components/ol/ol-form-control'
 import { useHistoryContext } from '@/features/history/context/history-context'
 import { useLayoutContext } from '@/shared/context/layout-context'
 import { useRailContext } from '@/features/ide-react/context/rail-context'
+import { loadLatexDiffOptions } from '@/shared/utils/latex-diff-options'
 
 export type GenerateLatexDiffTarget = {
   fromV: number
@@ -70,6 +71,7 @@ function GenerateLatexDiffModal({ target, onHide }: GenerateLatexDiffModalProps)
       if (!files.length) {
         throw new Error('比較先に .tex ファイルがありません。')
       }
+      const diffOptions = loadLatexDiffOptions(projectId)
       const selectedPath = selection.previouslySelectedPathname
       const mainFile =
         selectedPath && files.includes(selectedPath)
@@ -87,6 +89,8 @@ function GenerateLatexDiffModal({ target, onHide }: GenerateLatexDiffModalProps)
             mainFile,
             engine: 'auto',
             name: alias,
+            style: diffOptions.style,
+            extraArgs: diffOptions.extraArgs,
           },
         }
       )

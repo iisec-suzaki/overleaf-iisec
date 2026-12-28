@@ -11,7 +11,9 @@ import {
   isPlausibleRef,
   isProjectId,
   isSafeTexPath,
+  normalizeMarkupStyle,
   normalizeResultName,
+  parseExtraArgs,
 } from './LatexDiffUtil.mjs'
 
 const run = promisify(execFile)
@@ -431,6 +433,8 @@ export function createJobs(
     mainFile,
     engine,
     name,
+    style,
+    extraArgs,
     source: requestedSource = 'auto',
   }) {
     if (
@@ -459,6 +463,11 @@ export function createJobs(
         )
       const id = randomBytes(16).toString('hex')
       const cleanName = normalizeResultName(name)
+      const markupStyle = normalizeMarkupStyle(style)
+      const extraOptions = parseExtraArgs(extraArgs)
+      if (!markupStyle || extraOptions === null) {
+        return fail('表示スタイルまたは追加の latexdiff 引数を確認してください。')
+      }
       const job = {
         id,
         projectId,
@@ -469,6 +478,8 @@ export function createJobs(
         toRef,
         mainFile,
         engine,
+        style: markupStyle,
+        ...(extraOptions.length ? { extraOptions } : {}),
         createdAt: new Date().toISOString(),
         status: 'running',
         stage: sourceStage(sourceId),
@@ -546,6 +557,8 @@ export function createJobs(
         toRef: job.toRef,
         mainFile: job.mainFile,
         engine: job.engine,
+        style: job.style || 'UNDERLINE',
+        ...(job.extraOptions ? { extraOptions: job.extraOptions } : {}),
         name: job.name,
         createdAt: job.createdAt,
         status: job.status,

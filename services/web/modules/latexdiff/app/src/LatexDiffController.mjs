@@ -63,8 +63,16 @@ export function createController() {
       )
     ),
     start: authorize(async (req, res, { projectId, userId }) => {
-      const { fromRef, toRef, mainFile, engine = 'auto', source, name } =
-        req.body ?? {}
+      const {
+        fromRef,
+        toRef,
+        mainFile,
+        engine = 'auto',
+        source,
+        name,
+        style,
+        extraArgs,
+      } = req.body ?? {}
       const result = await jobs.start({
         projectId,
         userId,
@@ -74,6 +82,8 @@ export function createController() {
         engine,
         source,
         name,
+        style,
+        extraArgs,
       })
       res.status(result.ok ? 201 : 200).json(result)
     }),
