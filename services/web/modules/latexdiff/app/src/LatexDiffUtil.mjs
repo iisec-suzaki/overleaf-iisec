@@ -150,7 +150,6 @@ const EXTRA_VALUE_PATTERNS = [
   /^--math-markup=(off|whole|coarse|fine|[0-3])$/i,
   /^--graphics-markup=(none|off|new-only|both|[0-2])$/i,
   /^--floattype=(FLOATSAFE|TRADITIONALSAFE|IDENTICAL)$/,
-  /^--ignore-macro=[A-Za-z][A-Za-z0-9*+._-]{0,80}$/,
 ]
 
 /**

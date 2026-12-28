@@ -464,7 +464,9 @@ export function createJobs(
       const id = randomBytes(16).toString('hex')
       const cleanName = normalizeResultName(name)
       const markupStyle = normalizeMarkupStyle(style)
-      const extraOptions = parseExtraArgs(extraArgs)
+      const extraOptions = parseExtraArgs(
+        extraArgs === undefined ? '--no-del' : extraArgs
+      )
       if (!markupStyle || extraOptions === null) {
         return fail('表示スタイルまたは追加の latexdiff 引数を確認してください。')
       }

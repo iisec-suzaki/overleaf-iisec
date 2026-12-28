@@ -90,12 +90,14 @@ export default function LatexDiffOptionsModal({
               使用可: --type=STYLE / --math-markup=off|whole|coarse|fine /
               --graphics-markup=none|new-only|both /
               --floattype=FLOATSAFE|TRADITIONALSAFE|IDENTICAL /
-              --ignore-macro=CMD / --no-del / --no-label / --no-links /
+              --no-del / --no-label / --no-links /
               --allow-spaces / --disable-citation-markup / --disable-auto-mbox
             </p>
             <p className="latexdiff-meta small mt-1 mb-0">
-              追加引数はスタイル選択より後に適用され、<code>--type=...</code>{' '}
-              を書くと選択を上書きします。
+              既定は <code>--no-del</code> で削除文を非表示にします（入れ子の
+              枠内が崩れるのを防止）。削除文も赤字で表示したい場合は{' '}
+              <code>--no-del</code> を消してください。追加引数はスタイル選択より
+              後に適用され、<code>--type=...</code> を書くと選択を上書きします。
             </p>
           </OLFormGroup>
         </OLModalBody>
