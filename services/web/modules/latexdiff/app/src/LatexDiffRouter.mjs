@@ -12,6 +12,7 @@ export default {
     webRouter.get(api + '/refs', login, controller.refs)
     webRouter.get(api + '/tex-files', login, controller.files)
     webRouter.post(api + '/jobs', login, controller.start)
+    webRouter.get(api + '/jobs', login, controller.list)
     webRouter.post(api + '/jobs/:job_id/rename', login, controller.rename)
     webRouter.delete(api + '/jobs/:job_id', login, controller.remove)
     webRouter.get(api + '/jobs/:job_id', login, controller.status)

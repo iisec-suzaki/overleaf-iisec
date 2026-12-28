@@ -1,9 +1,12 @@
 import type { PdfArtifact } from '@/features/ide-react/context/pdf-artifact-context'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { deleteJSON, getJSON, postJSON } from '@/infrastructure/fetch-json'
 import OLButton from '@/shared/components/ol/ol-button'
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: { message: string } }
+type SavedJobsResult =
+  | { ok: true; jobs: Job[] }
+  | { ok: false; error: { message: string } }
 type Source = {
   id: string
   label: string
@@ -41,6 +44,11 @@ type PanelProps = {
 }
 
 const GROUP_ORDER = ['latest', 'tag', 'branch', 'label', 'version', 'commit']
+const SOURCE_LABELS: Record<string, string> = {
+  github: 'GitHub 同期',
+  git: 'Git リポジトリ (Git Bridge)',
+  history: 'Overleaf 内部履歴',
+}
 
 function revisionGroups(refs: Revision[], source: string) {
   const groups = new Map<string, Revision[]>()
@@ -84,6 +92,17 @@ function pdf(api: string, job: Job) {
   }
 }
 
+function displayJobName(job: Job) {
+  return (
+    job.name ||
+    job.mainFile +
+      ' · ' +
+      job.fromSha.slice(0, 8) +
+      ' → ' +
+      job.toSha.slice(0, 8)
+  )
+}
+
 export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   const api = '/latexdiff-api/' + projectId
   const previewWhenReady = useRef<string | null>(null)
@@ -106,6 +125,9 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   const [nameError, setNameError] = useState('')
   const [savingName, setSavingName] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [savedJobs, setSavedJobs] = useState<Job[]>([])
+  const [savedError, setSavedError] = useState('')
+  const [removingSaved, setRemovingSaved] = useState<string | null>(null)
   const [log, setLog] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -115,6 +137,24 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
     setNameError('')
     setResultName(job?.name || '')
   }, [job?.id, job?.name])
+  const refreshSaved = useCallback(async () => {
+    try {
+      const result = await getJSON<SavedJobsResult>(api + '/jobs')
+      if (result.ok) {
+        setSavedJobs(result.jobs)
+        setSavedError('')
+      } else {
+        setSavedError(result.error.message)
+      }
+    } catch {
+      setSavedError('保存された結果を取得できませんでした。')
+    }
+  }, [api])
+  useEffect(() => {
+    void refreshSaved()
+    const timer = setInterval(() => void refreshSaved(), 5000)
+    return () => clearInterval(timer)
+  }, [refreshSaved])
   useEffect(() => {
     if (!job || previewWhenReady.current !== job.id || job.status === 'running')
       return
@@ -219,6 +259,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
         setJob(result.job)
         setLog(result.logTail)
         if (result.job.status === 'running') timer = setTimeout(poll, 1500)
+        else void refreshSaved()
       } catch {
         if (!active) return
         setJob(undefined)
@@ -233,7 +274,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
       active = false
       clearTimeout(timer)
     }
-  }, [api, jobId])
+  }, [api, jobId, refreshSaved])
 
   async function start() {
     setBusy(true)
@@ -274,6 +315,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
         return
       }
       setJob(result.job)
+      void refreshSaved()
     } catch {
       setNameError('名前を保存できませんでした。')
     } finally {
@@ -301,11 +343,49 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
       setNameError('')
       sessionStorage.removeItem(api)
       onPreview?.(null)
+      await refreshSaved()
     } catch {
       setError('結果を削除できませんでした。')
     } finally {
       setDeleting(false)
     }
+  }
+
+  async function removeSaved(saved: Job) {
+    if (!window.confirm('保存された差分結果を削除しますか？')) return
+    setRemovingSaved(saved.id)
+    setError('')
+    try {
+      const result = await deleteJSON<
+        { ok: boolean; error?: { message: string } }
+      >(api + '/jobs/' + saved.id)
+      if (!result.ok) {
+        setError(result.error?.message || '結果を削除できませんでした。')
+        return
+      }
+      if (job?.id === saved.id) {
+        setJob(undefined)
+        setJobId(null)
+        setLog('')
+        setResultName('')
+        setNameError('')
+        sessionStorage.removeItem(api)
+        onPreview?.(null)
+      }
+      await refreshSaved()
+    } catch {
+      setError('結果を削除できませんでした。')
+    } finally {
+      setRemovingSaved(null)
+    }
+  }
+
+  function openSaved(saved: Job) {
+    setJob(saved)
+    setLog('')
+    setResultName(saved.name || '')
+    setJobId(saved.id)
+    sessionStorage.setItem(api, saved.id)
   }
 
   const note =
@@ -321,8 +401,11 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
         ? 'ブランチ・タグ・コミット ID'
         : 'タグまたはコミット ID'
   const placeholderTo = source === 'history' ? 'latest' : 'HEAD'
-  const sourceLabel =
-    sources.find(item => item.id === job?.source)?.label || job?.source || ''
+  const labelFor = (sourceId?: string) =>
+    sources.find(item => item.id === sourceId)?.label ||
+    SOURCE_LABELS[sourceId || ''] ||
+    sourceId ||
+    ''
   const groups = revisionGroups(refs, source)
   const hasFromValue =
     fromCustom || groups.some(group => group.items.some(r => r.name === fromRef))
@@ -552,7 +635,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
             )}
           </label>
           <p className="latexdiff-meta small my-2">
-            {sourceLabel && `${sourceLabel} · `}
+            {labelFor(job.source) && `${labelFor(job.source)} · `}
             {job.mainFile} · {new Date(job.createdAt).toLocaleString()} ·
             保存期間 7 日
           </p>
@@ -600,6 +683,78 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
               </pre>
             </details>
           )}
+        </section>
+      )}
+      {(savedJobs.length > 0 || savedError) && (
+        <section className="mt-3 border-top pt-3 latexdiff-saved">
+          <strong className="d-block small mb-2">
+            保存された結果（共同編集者も閲覧できます）
+          </strong>
+          {savedError && (
+            <p className="text-danger small my-2" role="alert">
+              {savedError}
+            </p>
+          )}
+          <ul className="list-unstyled mb-0">
+            {savedJobs.map(saved => (
+              <li
+                key={saved.id}
+                className="latexdiff-saved-item border-top pt-2 mt-2"
+              >
+                <div className="d-flex justify-content-between align-items-start gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-link p-0 text-start latexdiff-saved-name"
+                    onClick={() => openSaved(saved)}
+                  >
+                    <strong>{displayJobName(saved)}</strong>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-link text-danger p-0 latexdiff-delete"
+                    aria-label="保存された差分結果を削除"
+                    title="保存された差分結果を削除"
+                    onClick={() => removeSaved(saved)}
+                    disabled={removingSaved === saved.id}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <p className="latexdiff-meta small my-1">
+                  {labelFor(saved.source)} · {saved.mainFile} ·{' '}
+                  {new Date(saved.createdAt).toLocaleString()} ·{' '}
+                  {saved.status === 'error' ? '生成に失敗' : '保存期間 7 日'}
+                </p>
+                <div className="d-flex flex-wrap gap-2 mt-1">
+                  {saved.artifacts.includes('diff.pdf') &&
+                    (onPreview ? (
+                      <OLButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onPreview(pdf(api, saved))}
+                      >
+                        差分 PDF を表示
+                      </OLButton>
+                    ) : (
+                      <OLButton
+                        variant="secondary"
+                        size="sm"
+                        href={
+                          api +
+                          '/jobs/' +
+                          saved.id +
+                          '/artifact/diff.pdf'
+                        }
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        差分 PDF を開く
+                      </OLButton>
+                    ))}
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </>

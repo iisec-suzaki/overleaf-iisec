@@ -89,6 +89,9 @@ export function createController() {
       const result = await jobs.remove({ projectId, jobId })
       res.json(result)
     }),
+    list: authorize(async (req, res, { projectId }) =>
+      res.json({ ok: true, jobs: await jobs.list(projectId) })
+    ),
     status: authorize(async (req, res, key) => {
       const job = await jobs.get(key)
       if (!job) return HttpErrorHandler.notFound(req, res)

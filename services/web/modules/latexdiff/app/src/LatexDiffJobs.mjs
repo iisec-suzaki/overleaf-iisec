@@ -510,6 +510,53 @@ export function createJobs(
     }
     return job
   }
+  async function list(projectId) {
+    if (!isProjectId(projectId)) return []
+    let entries
+    try {
+      entries = await fs.readdir(jobDataDir, { withFileTypes: true })
+    } catch (err) {
+      if (err.code === 'ENOENT') return []
+      throw err
+    }
+    const jobs = []
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !isJobId(entry.name)) continue
+      const raw = await fs
+        .readFile(Path.join(jobDataDir, entry.name, 'meta.json'), 'utf8')
+        .catch(() => null)
+      if (!raw) continue
+      let job
+      try {
+        job = JSON.parse(raw)
+      } catch {
+        continue
+      }
+      if (job?.projectId !== projectId) continue
+      const age = Date.now() - Date.parse(job.createdAt)
+      if (!Number.isFinite(age) || age > ttl) continue
+      if (job.status === 'running') continue
+      jobs.push({
+        id: job.id,
+        projectId: job.projectId,
+        source: job.source,
+        fromSha: job.fromSha,
+        toSha: job.toSha,
+        fromRef: job.fromRef,
+        toRef: job.toRef,
+        mainFile: job.mainFile,
+        engine: job.engine,
+        name: job.name,
+        createdAt: job.createdAt,
+        status: job.status,
+        artifacts: job.artifacts || [],
+        ...(job.error ? { error: job.error } : {}),
+      })
+    }
+    return jobs
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 20)
+  }
   async function rename({ projectId, jobId, name }) {
     if (!isJobId(jobId)) return fail('保存結果が見つかりません。')
     const job = await get({ projectId, jobId })
@@ -533,5 +580,5 @@ export function createJobs(
       .catch(() => {})
     return { ok: true }
   }
-  return { refs, files, start, get, sweep, rename, remove }
+  return { refs, files, start, get, list, sweep, rename, remove }
 }
