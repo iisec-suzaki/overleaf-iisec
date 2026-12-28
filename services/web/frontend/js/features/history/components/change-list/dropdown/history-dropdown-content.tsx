@@ -6,12 +6,14 @@ import { ActiveDropdown } from '../../../hooks/use-dropdown-active-item'
 import RestoreProject from './menu-item/restore-project'
 import { usePermissionsContext } from '@/features/ide-react/context/permissions-context'
 import { useHistoryContext } from '@/features/history/context/history-context'
+import GenerateLatexDiffItem from './menu-item/generate-latex-diff'
 
 type VersionDropdownContentProps = {
   projectId: string
   version: Version
   closeDropdownForItem: ActiveDropdown['closeDropdownForItem']
   endTimestamp: number
+  fromVersion?: number
 }
 
 function HistoryDropdownContent({
@@ -19,8 +21,9 @@ function HistoryDropdownContent({
   version,
   closeDropdownForItem,
   endTimestamp,
+  fromVersion,
 }: VersionDropdownContentProps) {
-  const { updatesInfo } = useHistoryContext()
+  const { updatesInfo, selection } = useHistoryContext()
   const isCurrentVersion = version === updatesInfo.updates[0].toV
 
   const closeDropdown = useCallback(() => {
@@ -28,9 +31,16 @@ function HistoryDropdownContent({
   }, [closeDropdownForItem, version])
 
   const permissions = usePermissionsContext()
+  const toV = selection.updateRange?.toV ?? version
+  const fromV = fromVersion ?? version
 
   return (
     <>
+      <GenerateLatexDiffItem
+        fromV={fromV}
+        toV={toV}
+        closeDropdown={closeDropdown}
+      />
       {permissions.labelVersion && (
         <AddLabel version={version} closeDropdown={closeDropdown} />
       )}

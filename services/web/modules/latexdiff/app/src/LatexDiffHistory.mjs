@@ -124,10 +124,18 @@ export function createHistorySource({ historyUrl }) {
     }
 
     const versions = [...info.keys()].sort((a, b) => b - a)
+    const ordered =
+      MAX_VERSIONS > 0
+        ? [
+            ...versions.filter(version => info.get(version).comments.length),
+            ...versions.filter(version => !info.get(version).comments.length),
+          ]
+        : versions
+    const shown = ordered.slice(0, MAX_VERSIONS)
     const refs = [
       { name: 'latest', label: `最新の版 (v${latest})`, kind: 'latest' },
     ]
-    for (const version of versions.slice(0, MAX_VERSIONS)) {
+    for (const version of shown) {
       const entry = info.get(version)
       const parts = [`v${version}`]
       if (entry.latest) parts.push('最新')
@@ -143,7 +151,7 @@ export function createHistorySource({ historyUrl }) {
         kind: entry.comments.length ? 'label' : 'version',
       })
     }
-    const previous = versions.find(version => version < latest)
+    const previous = shown.find(version => version < latest)
     const defaultFrom =
       previous != null
         ? `v${previous}`

@@ -93,6 +93,7 @@ function LabelListItem({
         {dropdownActive ? (
           <HistoryDropdownContent
             version={version}
+            fromVersion={version}
             projectId={projectId}
             closeDropdownForItem={closeDropdownForItem}
             endTimestamp={toVTimestamp}
