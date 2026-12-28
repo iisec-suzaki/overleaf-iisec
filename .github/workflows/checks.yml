@@ -127,7 +127,8 @@ jobs:
 
   web:
     if: ${{ !inputs.plan || fromJSON(inputs.plan).web }}
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 は Ubuntu 26.04 に Chromium の依存関係を導入できない。
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       FULL_WEB: ${{ !inputs.plan }}
