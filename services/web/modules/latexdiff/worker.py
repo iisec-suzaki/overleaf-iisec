@@ -75,7 +75,11 @@ def compile_diff(job, work, log):
     with (job / "diff.tmp").open("wb") as tex:
         tex.write(("% latexdiff " + meta["fromSha"] + " -> " + meta["toSha"]
                    + " " + meta["createdAt"] + "\n").encode())
-        run(["latexdiff", "--encoding=utf8", "--flatten", str(old), str(new)],
+        # --graphics-markup=none: 図のハイライト用 \\let\\includegraphics が
+        # \\DIFaddbeginFL に入り、表の \\multicolumn で Misplaced \\omit に
+        # なるのを防ぐ（latexdiff --help の work-around 指定）。
+        run(["latexdiff", "--encoding=utf8", "--flatten",
+             "--graphics-markup=none", str(old), str(new)],
             cwd, log, 120, tex)
     (job / "diff.tmp").rename(job / "diff.tex")
     for extension in ("pdf", "aux", "log", "dvi", "xdv", "fls", "fdb_latexmk", "bbl", "tex"):

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import DropdownMenuItem from '@/shared/components/dropdown/dropdown-menu-item'
-import MaterialIcon from '@/shared/components/material-icon'
+import LatexDiffIcon from '@/shared/components/latex-diff-icon'
 import { useGenerateLatexDiff } from '@/features/history/context/generate-latex-diff'
 import OLTooltip from '@/shared/components/ol/ol-tooltip'
 
@@ -25,9 +25,7 @@ function GenerateLatexDiffItem({
   return (
     <DropdownMenuItem
       as="button"
-      leadingIcon={
-        <MaterialIcon type="code" className="history-dropdown-icon" />
-      }
+      leadingIcon={<LatexDiffIcon className="history-dropdown-icon" />}
       onClick={handleClick}
       className="dropdown-item-material-icon-small history-generate-latex-diff"
     >
@@ -63,7 +61,7 @@ export function GenerateLatexDiffIconButton({
         aria-label={t('history_generate_latex_diff')}
         onClick={handleClick}
       >
-        <MaterialIcon type="code" className="history-dropdown-icon" />
+        <LatexDiffIcon className="history-dropdown-icon" />
       </button>
     </OLTooltip>
   )
