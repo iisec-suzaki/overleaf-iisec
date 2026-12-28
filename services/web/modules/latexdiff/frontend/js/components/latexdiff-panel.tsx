@@ -10,7 +10,7 @@ type Source = {
   available: boolean
   reason?: string
 }
-type Revision = { name: string; label: string }
+type Revision = { name: string; label: string; kind?: string }
 type RefsResult =
   | {
       ok: true
@@ -39,6 +39,37 @@ type PanelProps = {
   onPreview?: (artifact: PdfArtifact | null) => void
 }
 
+const GROUP_ORDER = ['latest', 'tag', 'branch', 'label', 'version', 'commit']
+
+function revisionGroups(refs: Revision[], source: string) {
+  const groups = new Map<string, Revision[]>()
+  for (const ref of refs) {
+    const kind = ref.kind || (source === 'history' ? 'version' : 'commit')
+    if (!groups.has(kind)) groups.set(kind, [])
+    groups.get(kind)!.push(ref)
+  }
+  if (source && source !== 'history' && !groups.has('latest')) {
+    groups.set('latest', [
+      { name: 'HEAD', label: '最新のコミット', kind: 'latest' },
+    ])
+  }
+  const kindLabel = (kind: string) =>
+    (
+      ({
+        latest: source === 'history' ? '最新の版' : '最新のコミット',
+        tag: 'タグ',
+        branch: 'ブランチ',
+        label: '保存ラベル',
+        version: '履歴の版',
+        commit: 'コミット',
+      }) as Record<string, string>
+    )[kind] || 'その他'
+  return GROUP_ORDER.filter(kind => groups.has(kind)).map(kind => ({
+    label: kindLabel(kind),
+    items: groups.get(kind)!,
+  }))
+}
+
 function pdf(api: string, job: Job) {
   return {
     url: api + '/jobs/' + job.id + '/artifact/diff.pdf',
@@ -61,6 +92,8 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   const [refsError, setRefsError] = useState('')
   const [fromRef, setFrom] = useState('')
   const [toRef, setTo] = useState('')
+  const [fromCustom, setFromCustom] = useState(false)
+  const [toCustom, setToCustom] = useState(false)
   const [files, setFiles] = useState<string[]>([])
   const [mainFile, setFile] = useState('')
   const [fileError, setFileError] = useState('')
@@ -97,6 +130,8 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
         setSource(result.source)
         setRefs(result.refs)
         setRefsError('')
+        setFromCustom(false)
+        setToCustom(false)
         setFrom(result.defaultFrom || '')
         setTo(result.defaultTo || (result.source === 'history' ? 'latest' : 'HEAD'))
       })
@@ -115,6 +150,8 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
     setRefsError('')
     setFrom('')
     setTo('')
+    setFromCustom(false)
+    setToCustom(false)
     setFiles([])
     setFileError('')
   }
@@ -213,7 +250,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
 
   const note =
     source === 'history'
-      ? 'Overleaf 履歴の版番号（v123 / latest）または保存ラベルを指定します。'
+      ? 'Overleaf 内部履歴の版番号（v123 / latest）または保存ラベルを選びます。'
       : source === 'github'
         ? 'GitHub のブランチ・タグ・コミット ID を指定します。'
         : 'タグまたはコミット ID を指定します。最新の編集を含めるには Git で fetch してください。'
@@ -226,6 +263,29 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   const placeholderTo = source === 'history' ? 'latest' : 'HEAD'
   const sourceLabel =
     sources.find(item => item.id === job?.source)?.label || job?.source || ''
+  const groups = revisionGroups(refs, source)
+  const hasFromValue =
+    fromCustom || groups.some(group => group.items.some(r => r.name === fromRef))
+  const hasToValue =
+    toCustom || groups.some(group => group.items.some(r => r.name === toRef))
+  const chooseFrom = (next: string) => {
+    if (next === '__custom__') {
+      setFromCustom(true)
+      setFrom('')
+    } else {
+      setFromCustom(false)
+      setFrom(next)
+    }
+  }
+  const chooseTo = (next: string) => {
+    if (next === '__custom__') {
+      setToCustom(true)
+      setTo('')
+    } else {
+      setToCustom(false)
+      setTo(next)
+    }
+  }
 
   return (
     <>
@@ -262,34 +322,68 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
           <fieldset disabled={running} className="row g-3 mb-3">
             <label className="col-sm-6">
               比較元
-              <input
-                list="latexdiff-refs"
-                className="form-control mt-1"
-                placeholder={placeholderFrom}
-                value={fromRef}
-                onChange={e => setFrom(e.target.value.trim())}
-              />
+              <select
+                className="form-select mt-1"
+                value={fromCustom ? '__custom__' : hasFromValue ? fromRef : ''}
+                onChange={e => chooseFrom(e.target.value)}
+              >
+                {!fromCustom && !hasFromValue && (
+                  <option value="" disabled>
+                    比較元を選択してください
+                  </option>
+                )}
+                {groups.map(group => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.items.map(item => (
+                      <option key={item.name} value={item.name}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value="__custom__">ID・版番号を直接入力…</option>
+              </select>
+              {fromCustom && (
+                <input
+                  className="form-control mt-1"
+                  placeholder={placeholderFrom}
+                  value={fromRef}
+                  onChange={e => setFrom(e.target.value.trim())}
+                />
+              )}
             </label>
             <label className="col-sm-6">
               比較先
-              <input
-                list="latexdiff-refs"
-                className="form-control mt-1"
-                placeholder={placeholderTo}
-                value={toRef}
-                onChange={e => setTo(e.target.value.trim())}
-              />
-            </label>
-            <datalist id="latexdiff-refs">
-              {source !== 'history' && (
-                <option value="HEAD">最新のコミット</option>
+              <select
+                className="form-select mt-1"
+                value={toCustom ? '__custom__' : hasToValue ? toRef : ''}
+                onChange={e => chooseTo(e.target.value)}
+              >
+                {!toCustom && !hasToValue && (
+                  <option value="" disabled>
+                    比較先を選択してください
+                  </option>
+                )}
+                {groups.map(group => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.items.map(item => (
+                      <option key={item.name} value={item.name}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value="__custom__">ID・版番号を直接入力…</option>
+              </select>
+              {toCustom && (
+                <input
+                  className="form-control mt-1"
+                  placeholder={placeholderTo}
+                  value={toRef}
+                  onChange={e => setTo(e.target.value.trim())}
+                />
               )}
-              {refs.map(r => (
-                <option key={r.name} value={r.name}>
-                  {r.label}
-                </option>
-              ))}
-            </datalist>
+            </label>
             <label className="col-sm-7">
               対象ファイル
               <select

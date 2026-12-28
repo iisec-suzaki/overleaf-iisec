@@ -124,7 +124,9 @@ export function createHistorySource({ historyUrl }) {
     }
 
     const versions = [...info.keys()].sort((a, b) => b - a)
-    const refs = [{ name: 'latest', label: `最新の版 (v${latest})` }]
+    const refs = [
+      { name: 'latest', label: `最新の版 (v${latest})`, kind: 'latest' },
+    ]
     for (const version of versions.slice(0, MAX_VERSIONS)) {
       const entry = info.get(version)
       const parts = [`v${version}`]
@@ -135,7 +137,11 @@ export function createHistorySource({ historyUrl }) {
         const date = formatHistoryDate(entry.timestamp)
         if (date) parts.push(date)
       }
-      refs.push({ name: `v${version}`, label: parts.join(' · ') })
+      refs.push({
+        name: `v${version}`,
+        label: parts.join(' · '),
+        kind: entry.comments.length ? 'label' : 'version',
+      })
     }
     const previous = versions.find(version => version < latest)
     const defaultFrom =

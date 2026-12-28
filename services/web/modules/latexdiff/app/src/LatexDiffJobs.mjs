@@ -88,7 +88,7 @@ export function createJobs(
       const names = await git(projectId, [
         'for-each-ref',
         '--count=200',
-        '--format=%(refname:short)',
+        '--format=%(refname)',
         'refs/tags',
         'refs/heads',
       ])
@@ -98,16 +98,26 @@ export function createJobs(
         '--format=%H%x00%as %s',
         'HEAD',
       ])
-      const refs = names
-        .split('\n')
-        .filter(isPlausibleRef)
-        .map(name => ({ name, label: name }))
+      const refs = []
+      for (const fullName of names.split('\n').filter(Boolean)) {
+        const kind = fullName.startsWith('refs/tags/')
+          ? 'tag'
+          : fullName.startsWith('refs/heads/')
+            ? 'branch'
+            : null
+        if (!kind) continue
+        const name = fullName.slice(
+          kind === 'tag' ? 'refs/tags/'.length : 'refs/heads/'.length
+        )
+        if (!isPlausibleRef(name)) continue
+        refs.push({ name, label: name, kind })
+      }
       const commitShas = []
       for (const line of commits.trim().split('\n').filter(Boolean)) {
         const [name, label] = line.split('\0')
         if (!/^[0-9a-f]{40}$/.test(name || '')) continue
         commitShas.push(name)
-        refs.push({ name, label: label?.slice(0, 100) })
+        refs.push({ name, label: label?.slice(0, 100), kind: 'commit' })
       }
       return {
         refs,
@@ -190,13 +200,13 @@ export function createJobs(
       { id: 'github', label: 'GitHub 同期', ...github },
       {
         id: 'git',
-        label: 'Git リポジトリ',
+        label: 'Git リポジトリ (Git Bridge)',
         available: gitOk,
         reason: gitOk ? undefined : notAvailableReason('git'),
       },
       {
         id: 'history',
-        label: 'Overleaf 履歴',
+        label: 'Overleaf 内部履歴',
         available: historyAvailable,
         reason: historyAvailable ? undefined : notAvailableReason('history'),
       },

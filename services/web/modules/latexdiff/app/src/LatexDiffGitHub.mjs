@@ -186,7 +186,8 @@ export function createGitHubSource() {
       if (!isPlausibleRef(name)) continue
       result.push({
         name,
-        label: (isTag ? 'タグ ' : 'ブランチ ') + name,
+        label: name,
+        kind: isTag ? 'tag' : 'branch',
       })
     }
     for (const commit of commits) {
@@ -194,6 +195,7 @@ export function createGitHubSource() {
       result.push({
         name: commit.sha,
         label: formatCommitLabel(commit.date, commit.message),
+        kind: 'commit',
       })
     }
     const previous = commits.find(
