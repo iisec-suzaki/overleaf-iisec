@@ -4,11 +4,28 @@ import { getJSON, postJSON } from '@/infrastructure/fetch-json'
 import OLButton from '@/shared/components/ol/ol-button'
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: { message: string } }
+type Source = {
+  id: string
+  label: string
+  available: boolean
+  reason?: string
+}
 type Revision = { name: string; label: string }
+type RefsResult =
+  | {
+      ok: true
+      source: string
+      sources: Source[]
+      refs: Revision[]
+      defaultFrom?: string
+      defaultTo?: string
+    }
+  | { ok: false; error: { message: string }; sources?: Source[]; source?: string }
 type Job = {
   id: string
   status: 'running' | 'done' | 'error'
   stage: string
+  source?: string
   fromSha: string
   toSha: string
   mainFile: string
@@ -37,10 +54,13 @@ function pdf(api: string, job: Job) {
 export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   const api = '/latexdiff-api/' + projectId
   const previewWhenReady = useRef<string | null>(null)
+  const loadedSource = useRef<string | null>(null)
+  const [sources, setSources] = useState<Source[]>([])
+  const [source, setSource] = useState('')
   const [refs, setRefs] = useState<Revision[]>([])
   const [refsError, setRefsError] = useState('')
   const [fromRef, setFrom] = useState('')
-  const [toRef, setTo] = useState('HEAD')
+  const [toRef, setTo] = useState('')
   const [files, setFiles] = useState<string[]>([])
   const [mainFile, setFile] = useState('')
   const [fileError, setFileError] = useState('')
@@ -60,29 +80,57 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
   }, [job, onPreview, api])
 
   useEffect(() => {
-    getJSON<Result<{ refs: Revision[] }>>(api + '/refs')
+    if (source && loadedSource.current === source) return
+    let active = true
+    const query = source ? '?source=' + encodeURIComponent(source) : ''
+    getJSON<RefsResult>(api + '/refs' + query)
       .then(result => {
+        if (!active) return
         if (!result.ok) {
+          if (result.sources?.length) setSources(result.sources)
+          setRefs([])
           setRefsError(result.error.message)
           return
         }
+        setSources(result.sources)
+        loadedSource.current = result.source
+        setSource(result.source)
         setRefs(result.refs)
-        const previous = result.refs.filter(r =>
-          /^[0-9a-f]{40}$/.test(r.name)
-        )[1]
-        if (previous) setFrom(current => current || previous.name)
+        setRefsError('')
+        setFrom(result.defaultFrom || '')
+        setTo(result.defaultTo || (result.source === 'history' ? 'latest' : 'HEAD'))
       })
-      .catch(() => setRefsError('Git 履歴を取得できませんでした。'))
-  }, [api])
+      .catch(() => {
+        if (active) setRefsError('参照元の履歴を取得できませんでした。')
+      })
+    return () => {
+      active = false
+    }
+  }, [api, source])
+
+  function changeSource(next: string) {
+    loadedSource.current = null
+    setSource(next)
+    setRefs([])
+    setRefsError('')
+    setFrom('')
+    setTo('')
+    setFiles([])
+    setFileError('')
+  }
 
   useEffect(() => {
     let active = true
     setFiles([])
     setFileError('')
-    if (!toRef) return
+    if (!source || !toRef) return
     const timer = setTimeout(() => {
       getJSON<Result<{ files: string[] }>>(
-        api + '/tex-files?rev=' + encodeURIComponent(toRef)
+        api +
+          '/tex-files?rev=' +
+          encodeURIComponent(toRef) +
+          '&source=' +
+          encodeURIComponent(source)
       )
         .then(result => {
           if (!active) return
@@ -107,7 +155,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
       active = false
       clearTimeout(timer)
     }
-  }, [api, toRef])
+  }, [api, source, toRef])
 
   useEffect(() => {
     if (!jobId) return
@@ -144,7 +192,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
     setError('')
     try {
       const result = await postJSON<Result<{ job: Job }>>(api + '/jobs', {
-        body: { fromRef, toRef, mainFile, engine },
+        body: { source, fromRef, toRef, mainFile, engine },
       })
       if (!result.ok) {
         setError(result.error.message)
@@ -163,12 +211,48 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
     }
   }
 
+  const note =
+    source === 'history'
+      ? 'Overleaf 履歴の版番号（v123 / latest）または保存ラベルを指定します。'
+      : source === 'github'
+        ? 'GitHub のブランチ・タグ・コミット ID を指定します。'
+        : 'タグまたはコミット ID を指定します。最新の編集を含めるには Git で fetch してください。'
+  const placeholderFrom =
+    source === 'history'
+      ? '版番号 (v123)'
+      : source === 'github'
+        ? 'ブランチ・タグ・コミット ID'
+        : 'タグまたはコミット ID'
+  const placeholderTo = source === 'history' ? 'latest' : 'HEAD'
+  const sourceLabel =
+    sources.find(item => item.id === job?.source)?.label || job?.source || ''
+
   return (
     <>
-      <p className="latexdiff-note small mb-3">
-        タグまたはコミット ID を指定します。最新の編集を含めるには Git で fetch
-        してください。
-      </p>
+      {sources.length > 0 && (
+        <label className="d-block small mb-3">
+          参照元
+          <select
+            className="form-select mt-1"
+            value={source}
+            disabled={running}
+            onChange={e => changeSource(e.target.value)}
+          >
+            {sources.map(item => (
+              <option
+                key={item.id}
+                value={item.id}
+                disabled={!item.available}
+                title={item.reason}
+              >
+                {item.label}
+                {item.available ? '' : `（利用不可）`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="latexdiff-note small mb-3">{note}</p>
       {refsError ? (
         <div role="alert" className="alert alert-warning">
           {refsError}
@@ -181,7 +265,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
               <input
                 list="latexdiff-refs"
                 className="form-control mt-1"
-                placeholder="タグまたはコミット ID"
+                placeholder={placeholderFrom}
                 value={fromRef}
                 onChange={e => setFrom(e.target.value.trim())}
               />
@@ -191,13 +275,15 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
               <input
                 list="latexdiff-refs"
                 className="form-control mt-1"
-                placeholder="HEAD"
+                placeholder={placeholderTo}
                 value={toRef}
                 onChange={e => setTo(e.target.value.trim())}
               />
             </label>
             <datalist id="latexdiff-refs">
-              <option value="HEAD">最新のコミット</option>
+              {source !== 'history' && (
+                <option value="HEAD">最新のコミット</option>
+              )}
               {refs.map(r => (
                 <option key={r.name} value={r.name}>
                   {r.label}
@@ -264,6 +350,7 @@ export default function LatexDiffPanel({ projectId, onPreview }: PanelProps) {
             {job.error?.message || (running ? job.stage : '差分を生成しました')}
           </strong>
           <p className="latexdiff-meta small my-2">
+            {sourceLabel && `${sourceLabel} · `}
             {job.mainFile} · {new Date(job.createdAt).toLocaleString()} ·
             保存期間 7 日
           </p>

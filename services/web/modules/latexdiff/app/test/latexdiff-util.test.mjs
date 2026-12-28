@@ -7,7 +7,10 @@ import {
   isJobId,
   isPlausibleRef,
   isProjectId,
+  isSafeProjectPath,
   isSafeTexPath,
+  parseHistoryId,
+  parseHistoryRef,
 } from '../src/LatexDiffUtil.mjs'
 
 test('isProjectId only accepts 24-hex ObjectId', () => {
@@ -51,4 +54,27 @@ test('isAllowedArtifact is a fixed whitelist', () => {
   assert.equal(isAllowedArtifact('log.txt'), true)
   assert.equal(isAllowedArtifact('../meta.json'), false)
   assert.deepEqual(ARTIFACT_NAMES.length, 3)
+})
+
+test('isSafeProjectPath allows nested files and rejects traversal', () => {
+  assert.equal(isSafeProjectPath('main.tex'), true)
+  assert.equal(isSafeProjectPath('figures/plot.png'), true)
+  assert.equal(isSafeProjectPath('.latexmkrc'), true)
+  assert.equal(isSafeProjectPath('../secret'), false)
+  assert.equal(isSafeProjectPath('a/../b'), false)
+  assert.equal(isSafeProjectPath('/etc/passwd'), false)
+  assert.equal(isSafeProjectPath('a\\b'), false)
+  assert.equal(isSafeProjectPath('a//b'), false)
+  assert.equal(isSafeProjectPath('a/./b'), false)
+})
+
+test('parseHistoryRef accepts latest and numeric versions only', () => {
+  assert.deepEqual(parseHistoryRef('latest'), { kind: 'latest' })
+  assert.deepEqual(parseHistoryRef('12'), { kind: 'version', version: 12 })
+  assert.deepEqual(parseHistoryRef('v12'), { kind: 'version', version: 12 })
+  assert.equal(parseHistoryRef('HEAD'), null)
+  assert.equal(parseHistoryRef('-1'), null)
+  assert.equal(parseHistoryRef('1.5'), null)
+  assert.equal(parseHistoryId('v12'), 12)
+  assert.equal(parseHistoryId('12'), null)
 })

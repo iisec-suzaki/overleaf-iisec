@@ -386,6 +386,78 @@ function listBlobsAtCommit(token, repoFullName, commit) {
   )
 }
 
+// Read-only repository helpers used by the latexdiff integration (issue #22).
+function getRepo(token, repoFullName) {
+  return fetchGitHubJson(`${GITHUB_API_BASE}/repos/${repoFullName}`, {
+    headers: buildHeaders(token),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  }, 'getRepo')
+}
+
+function listRepositoryRefs(token, repoFullName) {
+  return fetchGitHubJson(
+    `${GITHUB_API_BASE}/repos/${repoFullName}/git/refs?per_page=100`,
+    {
+      headers: buildHeaders(token),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    },
+    'listRepositoryRefs'
+  ).then(refs => (Array.isArray(refs) ? refs : []))
+}
+
+function listCommits(token, repoFullName, ref) {
+  return fetchGitHubJson(
+    `${GITHUB_API_BASE}/repos/${repoFullName}/commits?sha=${encodeURIComponent(ref)}&per_page=30`,
+    {
+      headers: buildHeaders(token),
+      signal: AbortSignal.timeout(REQUEST_LONG_TIMEOUT_MS),
+    },
+    'listCommits'
+  ).then(commits =>
+    (Array.isArray(commits) ? commits : []).map(commit => ({
+      sha: commit.sha,
+      message: commit.commit?.message || '',
+      date: commit.commit?.author?.date || commit.commit?.committer?.date || '',
+    }))
+  )
+}
+
+function getCommit(token, repoFullName, ref) {
+  return fetchGitHubJson(
+    `${GITHUB_API_BASE}/repos/${repoFullName}/commits/${encodeURIComponent(ref)}`,
+    {
+      headers: buildHeaders(token),
+      signal: AbortSignal.timeout(REQUEST_LONG_TIMEOUT_MS),
+    },
+    'getCommit'
+  ).then(commit => ({
+    sha: commit.sha,
+    message: commit.commit?.message || '',
+    date: commit.commit?.author?.date || commit.commit?.committer?.date || '',
+  }))
+}
+
+function getTree(token, repoFullName, ref) {
+  return fetchGitHubJson(
+    `${GITHUB_API_BASE}/repos/${repoFullName}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
+    {
+      headers: buildHeaders(token),
+      signal: AbortSignal.timeout(REQUEST_LONG_TIMEOUT_MS),
+    },
+    'getTree'
+  ).then(tree => ({
+    truncated: Boolean(tree.truncated),
+    entries: (tree.tree || [])
+      .filter(entry => entry.type === 'blob')
+      .map(entry => ({
+        sha: entry.sha,
+        path: entry.path,
+        mode: entry.mode,
+        size: Number(entry.size) || 0,
+      })),
+  }))
+}
+
 async function listNewCommitsWithStatus(token, fullName, branchName, fromCommit) {
   const url = `${GITHUB_API_BASE}/repos/${fullName}/compare/${fromCommit}...${encodeURIComponent(branchName)}`
   const data = await fetchGitHubJson(url, {
@@ -484,6 +556,11 @@ export default {
   createCommit,
   getCommitTree,
   listBlobsAtCommit,
+  getRepo,
+  listRepositoryRefs,
+  listCommits,
+  getCommit,
+  getTree,
   listNewCommitsWithStatus,
   getBranchHead,
   createBranch,

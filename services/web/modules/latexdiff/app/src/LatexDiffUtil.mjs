@@ -58,6 +58,45 @@ export function isSafeTexPath(path) {
   return /\.tex$/i.test(path)
 }
 
+/**
+ * アーカイブへ入れるプロジェクト内相対パスの検証（.tex に限らず、画像・bib・
+ * sty などコンパイルに必要な全ファイルを対象）。絶対パス・`..`・制御文字・
+ * `.` / 空のセグメントを拒否します。
+ */
+export function isSafeProjectPath(path) {
+  if (typeof path !== 'string' || path.length === 0 || path.length > 1000) {
+    return false
+  }
+  if (/\p{Cc}/u.test(path) || path.startsWith('/') || path.includes('\\')) {
+    return false
+  }
+  const parts = path.split('/')
+  return parts.every(part => part !== '' && part !== '.' && part !== '..')
+}
+
+/**
+ * Overleaf 履歴の参照（`latest` または `v123` / `123` の版番号）を解析します。
+ * 形式が合わない場合は null を返します。
+ */
+export function parseHistoryRef(ref) {
+  if (typeof ref !== 'string') return null
+  const value = ref.trim()
+  if (value === 'latest') return { kind: 'latest' }
+  const match = /^v?(\d{1,9})$/.exec(value)
+  if (!match) return null
+  const version = Number(match[1])
+  if (!Number.isSafeInteger(version) || version < 0) return null
+  return { kind: 'version', version }
+}
+
+/** 解決済み履歴 ID（`v123`）から版番号を取り出します。 */
+export function parseHistoryId(id) {
+  const match = /^v(\d{1,9})$/.exec(String(id ?? ''))
+  if (!match) return null
+  const version = Number(match[1])
+  return Number.isSafeInteger(version) && version >= 0 ? version : null
+}
+
 /** ダウンロードを許可する成果物名（この 3 種以外には job ディレクトリ内も見せない）。 */
 export const ARTIFACT_NAMES = ['diff.tex', 'diff.pdf', 'log.txt']
 

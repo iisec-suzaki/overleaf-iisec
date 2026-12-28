@@ -9,7 +9,10 @@ import { createJobs } from './LatexDiffJobs.mjs'
 import { isAllowedArtifact, isProjectId } from './LatexDiffUtil.mjs'
 
 export function createController() {
-  const jobs = createJobs(Settings.latexDiff, logger)
+  const jobs = createJobs(
+    { ...Settings.latexDiff, historyUrl: Settings.apis.project_history.url },
+    logger
+  )
   const dir = Settings.latexDiff.jobDataDir
   setInterval(
     () =>
@@ -35,7 +38,7 @@ export function createController() {
         )
           return HttpErrorHandler.forbidden(req, res)
         res.set('Cache-Control', 'private, no-store')
-        return handler(req, res, { projectId, jobId })
+        return handler(req, res, { projectId, jobId, userId })
       }
       handle().catch(next)
     }
@@ -46,20 +49,30 @@ export function createController() {
         project_id: projectId,
       })
     ),
-    refs: authorize(async (req, res, { projectId }) =>
-      res.json(await jobs.refs(projectId))
+    refs: authorize(async (req, res, { projectId, userId }) =>
+      res.json(await jobs.refs(projectId, userId, req.query.source))
     ),
-    files: authorize(async (req, res, { projectId }) =>
-      res.json(await jobs.files(projectId, req.query.rev ?? 'HEAD'))
+    files: authorize(async (req, res, { projectId, userId }) =>
+      res.json(
+        await jobs.files(
+          projectId,
+          req.query.rev ?? 'HEAD',
+          userId,
+          req.query.source
+        )
+      )
     ),
-    start: authorize(async (req, res, { projectId }) => {
-      const { fromRef, toRef, mainFile, engine = 'auto' } = req.body ?? {}
+    start: authorize(async (req, res, { projectId, userId }) => {
+      const { fromRef, toRef, mainFile, engine = 'auto', source } =
+        req.body ?? {}
       const result = await jobs.start({
         projectId,
+        userId,
         fromRef,
         toRef,
         mainFile,
         engine,
+        source,
       })
       res.status(result.ok ? 201 : 200).json(result)
     }),

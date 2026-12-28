@@ -16,14 +16,43 @@ import {
 const run = promisify(execFile)
 const ttl = 7 * 86400000
 const fail = message => ({ ok: false, error: { message } })
+const failMessage = message =>
+  Object.assign(new Error(message), { latexDiffMessage: true })
 const missingRepo =
   'Git 履歴がありません。Git 連携でプロジェクトを clone してから、もう一度お試しください。'
 
+const SOURCE_ORDER = ['github', 'git', 'history']
+
+function notAvailableReason(id) {
+  if (id === 'github') return 'GitHub 同期が有効になっていません。'
+  if (id === 'git') return missingRepo
+  return 'Overleaf の履歴の参照先が設定されていません。'
+}
+
+function unresolvedMessage(sourceId, side) {
+  const hint =
+    sourceId === 'history'
+      ? '版番号または latest'
+      : sourceId === 'github'
+        ? 'GitHub のブランチ名・タグ・コミット ID'
+        : 'タグ名またはコミット ID'
+  return `${side}を解決できません。${hint}を確認してください。`
+}
+
+function sourceStage(sourceId) {
+  if (sourceId === 'history') return 'Overleaf 履歴を取得中'
+  if (sourceId === 'github') return 'GitHub の履歴を取得中'
+  return 'Git 履歴を取得中'
+}
+
 export function createJobs(
-  { gitReposDir, jobDataDir, queueDir },
+  { gitReposDir, jobDataDir, queueDir, historyUrl },
   logger = console
 ) {
   const running = new Set()
+  let historySourcePromise = null
+  let githubSourcePromise = null
+
   async function git(projectId, args, archive = false) {
     if (!isProjectId(projectId)) throw new Error('Invalid project')
     const repo = Path.join(gitReposDir, projectId, '.git')
@@ -34,7 +63,16 @@ export function createJobs(
     })
     return stdout
   }
-  async function resolve(projectId, ref) {
+  async function gitAvailable(projectId) {
+    if (!isProjectId(projectId)) return false
+    try {
+      const stat = await fs.stat(Path.join(gitReposDir, projectId, '.git'))
+      return stat.isDirectory()
+    } catch {
+      return false
+    }
+  }
+  async function gitResolve(projectId, ref) {
     if (!isPlausibleRef(ref)) return null
     const sha = await git(projectId, [
       'rev-parse',
@@ -44,7 +82,8 @@ export function createJobs(
     ]).catch(() => '')
     return /^[0-9a-f]{40}$/.test(sha.trim()) ? sha.trim() : null
   }
-  async function refs(projectId) {
+  async function gitRefs(projectId) {
+    if (!(await gitAvailable(projectId))) throw failMessage(missingRepo)
     try {
       const names = await git(projectId, [
         'for-each-ref',
@@ -63,23 +102,193 @@ export function createJobs(
         .split('\n')
         .filter(isPlausibleRef)
         .map(name => ({ name, label: name }))
-      for (const line of commits.trim().split('\n')) {
+      const commitShas = []
+      for (const line of commits.trim().split('\n').filter(Boolean)) {
         const [name, label] = line.split('\0')
+        if (!/^[0-9a-f]{40}$/.test(name || '')) continue
+        commitShas.push(name)
         refs.push({ name, label: label?.slice(0, 100) })
       }
-      return { ok: true, refs }
+      return {
+        refs,
+        defaultFrom: commitShas[1] || '',
+        defaultTo: 'HEAD',
+      }
     } catch {
-      return fail(missingRepo)
+      throw failMessage(missingRepo)
     }
   }
-  async function files(projectId, ref) {
-    const sha = await resolve(projectId, ref)
-    if (!sha)
-      return fail(
-        '比較先を解決できません。タグ名またはコミット ID を確認してください。'
+  async function gitFiles(projectId, sha) {
+    try {
+      const tree = await git(projectId, ['ls-tree', '-rz', '--name-only', sha])
+      return tree.split('\0').filter(isSafeTexPath)
+    } catch {
+      throw failMessage('比較先のファイル一覧を取得できませんでした。')
+    }
+  }
+  async function gitArchive(projectId, sha) {
+    return await git(projectId, ['archive', '--format=tar', sha], true)
+  }
+  const gitSource = {
+    id: 'git',
+    gitAvailable,
+    refs: gitRefs,
+    async resolve(projectId, ref) {
+      try {
+        return await gitResolve(projectId, ref)
+      } catch {
+        return null
+      }
+    },
+    files: gitFiles,
+    archive: gitArchive,
+  }
+
+  async function getHistorySource() {
+    if (!historyUrl) throw failMessage(notAvailableReason('history'))
+    if (!historySourcePromise) {
+      historySourcePromise = import('./LatexDiffHistory.mjs').then(module =>
+        module.createHistorySource({ historyUrl })
       )
-    const tree = await git(projectId, ['ls-tree', '-rz', '--name-only', sha])
-    return { ok: true, files: tree.split('\0').filter(isSafeTexPath) }
+    }
+    return await historySourcePromise
+  }
+  async function getGitHubSource() {
+    if (process.env.GITHUB_SYNC_ENABLED?.toLowerCase() !== 'true') {
+      throw failMessage(notAvailableReason('github'))
+    }
+    if (!githubSourcePromise) {
+      githubSourcePromise = import('./LatexDiffGitHub.mjs').then(module =>
+        module.createGitHubSource()
+      )
+    }
+    return await githubSourcePromise
+  }
+  async function sourceFor(id) {
+    if (id === 'git') return gitSource
+    if (id === 'history') return await getHistorySource()
+    if (id === 'github') return await getGitHubSource()
+    throw failMessage('参照元を確認してください。')
+  }
+  async function sourceDescriptors(projectId, userId) {
+    const gitOk = await gitAvailable(projectId).catch(() => false)
+    let github = { available: false, reason: notAvailableReason('github') }
+    if (process.env.GITHUB_SYNC_ENABLED?.toLowerCase() === 'true') {
+      try {
+        const source = await getGitHubSource()
+        github = await source.available(projectId, userId)
+      } catch (err) {
+        logger.warn({ err }, '[latexdiff] GitHub availability check failed')
+        github = {
+          available: false,
+          reason: 'GitHub の状態を取得できませんでした。',
+        }
+      }
+    }
+    const historyAvailable = Boolean(historyUrl)
+    const list = [
+      { id: 'github', label: 'GitHub 同期', ...github },
+      {
+        id: 'git',
+        label: 'Git リポジトリ',
+        available: gitOk,
+        reason: gitOk ? undefined : notAvailableReason('git'),
+      },
+      {
+        id: 'history',
+        label: 'Overleaf 履歴',
+        available: historyAvailable,
+        reason: historyAvailable ? undefined : notAvailableReason('history'),
+      },
+    ]
+    return list.sort(
+      (a, b) =>
+        SOURCE_ORDER.indexOf(a.id) - SOURCE_ORDER.indexOf(b.id)
+    )
+  }
+  async function selectSource(requested, projectId, userId) {
+    const sources = await sourceDescriptors(projectId, userId)
+    if (requested && requested !== 'auto') {
+      const meta = sources.find(source => source.id === requested)
+      if (!meta) throw failMessage('参照元を確認してください。')
+      if (!meta.available) {
+        throw failMessage(meta.reason || notAvailableReason(meta.id))
+      }
+      return { id: meta.id, sources, candidates: [meta.id] }
+    }
+    const candidates = SOURCE_ORDER.filter(
+      id => sources.find(source => source.id === id)?.available
+    )
+    if (!candidates.length) {
+      throw failMessage(
+        '参照できる履歴がありません。GitHub 連携または Git 連携を設定してください。'
+      )
+    }
+    return { id: candidates[0], sources, candidates }
+  }
+
+  async function refs(projectId, userId, requestedSource = 'auto') {
+    if (!isProjectId(projectId)) return fail('Invalid project')
+    let selection
+    try {
+      selection = await selectSource(requestedSource, projectId, userId)
+    } catch (err) {
+      return fail(err.latexDiffMessage ? err.message : '参照元を確認してください。')
+    }
+    const { sources, candidates } = selection
+    let lastMessage = '履歴を取得できませんでした。'
+    for (const id of candidates) {
+      try {
+        const source = await sourceFor(id)
+        const result = await source.refs(projectId, userId)
+        return {
+          ok: true,
+          source: id,
+          sources,
+          refs: result.refs,
+          defaultFrom: result.defaultFrom,
+          defaultTo: result.defaultTo,
+        }
+      } catch (err) {
+        lastMessage = err.latexDiffMessage
+          ? err.message
+          : '履歴を取得できませんでした。'
+        if (candidates.length === 1) {
+          return { ...fail(lastMessage), source: id, sources }
+        }
+        logger.warn({ err, source: id }, '[latexdiff] refs failed, trying next source')
+      }
+    }
+    return { ...fail(lastMessage), sources }
+  }
+
+  async function files(projectId, ref, userId, requestedSource = 'auto') {
+    if (!isProjectId(projectId)) return fail('Invalid project')
+    try {
+      const { candidates, sources } = await selectSource(
+        requestedSource,
+        projectId,
+        userId
+      )
+      const sourceId = candidates[0]
+      const source = await sourceFor(sourceId)
+      const resolved = await source.resolve(projectId, ref, userId)
+      if (!resolved) {
+        return {
+          ...fail(unresolvedMessage(sourceId, '比較先')),
+          source: sourceId,
+          sources,
+        }
+      }
+      const list = await source.files(projectId, resolved, userId)
+      return { ok: true, files: list, source: sourceId, sources }
+    } catch (err) {
+      return fail(
+        err.latexDiffMessage
+          ? err.message
+          : '比較先のファイル一覧を取得できませんでした。'
+      )
+    }
   }
 
   async function sweep() {
@@ -105,7 +314,7 @@ export function createJobs(
     await fs.writeFile(file + '.tmp', JSON.stringify(job))
     await fs.rename(file + '.tmp', file)
   }
-  async function execute(job) {
+  async function execute(job, source, userId) {
     const dir = Path.join(jobDataDir, job.id)
     const queue = Path.join(queueDir, job.id)
     const log = Path.join(dir, 'log.txt')
@@ -122,15 +331,13 @@ export function createJobs(
           '\n'
       )
       await fs.mkdir(queue, { mode: 0o700 })
+      job.stage = '参照元の履歴を取得中'
+      await save(job)
       for (const [side, sha] of [
         ['old', job.fromSha],
         ['new', job.toSha],
       ]) {
-        const tar = await git(
-          job.projectId,
-          ['archive', '--format=tar', sha],
-          true
-        )
+        const tar = await source.archive(job.projectId, sha, userId)
         await fs.writeFile(Path.join(queue, side + '.tar'), tar)
       }
       await fs.writeFile(Path.join(queue, 'request.json'), JSON.stringify(job))
@@ -176,13 +383,24 @@ export function createJobs(
           })
       }
     } catch (err) {
-      logger.error({ err, jobId: job.id }, 'latexdiff failed')
-      job.error = {
-        message:
-          err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+      logger.error({ err, jobId: job.id, source: job.source }, 'latexdiff failed')
+      let message
+      if (
+        err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ||
+        err.code === 'LATEXDIFF_ARCHIVE_TOO_LARGE'
+      ) {
+        message =
+          job.source === 'git'
             ? 'Git アーカイブが 32 MiB を超えました。'
-            : 'Git 履歴の取得または差分生成に失敗しました。',
+            : 'アーカイブが 32 MiB を超えました。'
+      } else if (err.latexDiffMessage) {
+        message = err.message
+      } else if (job.source === 'git') {
+        message = 'Git 履歴の取得または差分生成に失敗しました。'
+      } else {
+        message = '参照元の履歴の取得または差分生成に失敗しました。'
       }
+      job.error = { message }
     } finally {
       await fs
         .rm(queue, { recursive: true, force: true })
@@ -194,7 +412,15 @@ export function createJobs(
     job.artifacts = ARTIFACT_NAMES.filter(name => names.includes(name))
     await save(job)
   }
-  async function start({ projectId, fromRef, toRef, mainFile, engine }) {
+  async function start({
+    projectId,
+    userId,
+    fromRef,
+    toRef,
+    mainFile,
+    engine,
+    source: requestedSource = 'auto',
+  }) {
     if (
       !isProjectId(projectId) ||
       !isSafeTexPath(mainFile) ||
@@ -206,17 +432,24 @@ export function createJobs(
     running.add(projectId)
     let launched = false
     try {
-      const fromSha = await resolve(projectId, fromRef)
-      const toSha = await resolve(projectId, toRef)
+      const { candidates } = await selectSource(
+        requestedSource,
+        projectId,
+        userId
+      )
+      const sourceId = candidates[0]
+      const source = await sourceFor(sourceId)
+      const fromSha = await source.resolve(projectId, fromRef, userId)
+      const toSha = await source.resolve(projectId, toRef, userId)
       if (!fromSha || !toSha)
         return fail(
-          (!fromSha ? '比較元' : '比較先') +
-            'を解決できません。タグ名またはコミット ID を確認してください。'
+          unresolvedMessage(sourceId, !fromSha ? '比較元' : '比較先')
         )
       const id = randomBytes(16).toString('hex')
       const job = {
         id,
         projectId,
+        source: sourceId,
         fromSha,
         toSha,
         fromRef,
@@ -225,7 +458,7 @@ export function createJobs(
         engine,
         createdAt: new Date().toISOString(),
         status: 'running',
-        stage: 'Git 履歴を取得中',
+        stage: sourceStage(sourceId),
         artifacts: [],
       }
       await fs.mkdir(Path.join(jobDataDir, id), {
@@ -234,10 +467,16 @@ export function createJobs(
       })
       await save(job)
       launched = true
-      execute(job)
+      execute(job, source, userId)
         .catch(err => logger.error({ err }, 'latexdiff job failed'))
         .finally(() => running.delete(projectId))
       return { ok: true, job }
+    } catch (err) {
+      return fail(
+        err.latexDiffMessage
+          ? err.message
+          : '参照元の履歴を取得できませんでした。'
+      )
     } finally {
       if (!launched) running.delete(projectId)
     }
