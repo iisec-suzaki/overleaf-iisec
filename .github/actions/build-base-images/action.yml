@@ -63,6 +63,7 @@ runs:
       id: ci-inspect
       shell: bash
       env:
+        BASE_IMAGE: ghcr.io/iisec-suzaki/overleaf-iisec-base
         JA_BASE_IMAGE: ghcr.io/iisec-suzaki/overleaf-iisec-ja-base
       run: |
         if docker buildx imagetools inspect "$JA_BASE_IMAGE:${{ steps.ci-hash.outputs.ja_tag }}" >/dev/null 2>&1; then
@@ -70,10 +71,14 @@ runs:
           echo "GHCR に既存: $JA_BASE_IMAGE:${{ steps.ci-hash.outputs.ja_tag }}"
         else
           echo "base_missing=true" >> "$GITHUB_OUTPUT"
+          # 日本語環境だけが変わった場合は、公開済みの TeX Live をそのまま使う。
+          if ! docker buildx imagetools inspect "$BASE_IMAGE:${{ steps.ci-hash.outputs.tex_tag }}" >/dev/null 2>&1; then
+            echo "tex_missing=true" >> "$GITHUB_OUTPUT"
+          fi
         fi
 
     - name: Build base image (TeX Live full)
-      if: steps.ci-inspect.outputs.base_missing == 'true'
+      if: steps.ci-inspect.outputs.tex_missing == 'true'
       shell: bash
       env:
         BASE_IMAGE: ghcr.io/iisec-suzaki/overleaf-iisec-base
@@ -135,4 +140,4 @@ runs:
       if: steps.ci-inspect.outputs.base_missing == 'true' && inputs.push_image != 'true'
       shell: bash
       run: |
-        echo "::warning title=アプリ画像の検証はスキップ::ベースイメージの変更を含む PR では、アプリ画像 (server-ce/Dockerfile) の検証を GHCR 上のベース無しには実行できません。マージ後に base.yml が自動再生成します（翻訳・git-bridge・ベース自体の検証はここで実施済み）。"
+        echo "::warning title=アプリ画像の検証はスキップ::ベースイメージの変更を含む PR では、アプリ画像 (server-ce/Dockerfile) の検証を GHCR 上のベース無しには実行できません。マージ後に build.yml の base ジョブが公開します。"

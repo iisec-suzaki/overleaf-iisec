@@ -1,5 +1,5 @@
 # pull_request でビルド検証のみを行います。GHCR への push も書き込み権限も
-# 一切使いません（全 job が packages: read。ビルド手順は build.yml と同じ
+# 一切使いません（ビルド job は packages: read。ビルド手順は build.yml と同じ
 # 複合アクションで、push_image='false' により push・cache-to しません）。
 #
 # 参考: 再利用ワークフロー（on: workflow_call）だと、再利用側が宣言する
@@ -18,7 +18,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      checks: ${{ steps.targets.outputs.checks }}
+      app: ${{ steps.targets.outputs.app }}
+      translation: ${{ steps.targets.outputs.translation }}
+      git-bridge: ${{ steps.targets.outputs.git-bridge }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+      - id: targets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/build_targets.py | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  checks:
+    needs: changes
+    uses: ./.github/workflows/checks.yml
+    with:
+      plan: ${{ needs.changes.outputs.checks }}
+
   base:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -34,9 +65,7 @@ jobs:
         with:
           push_image: 'false'
 
-  # ベースの Dockerfile を変えた PR では、未公開ベースに依存するアプリ画像の
-  # ビルドは行えません（base job にアノテーションが出ます。翻訳・git-bridge・
-  # ベース自体の検証は base job / 下の job で実施されます）。
+  # PR では未公開のベースを別ジョブから取得できないため、本体をスキップする。
   app:
     needs: base
     if: needs.base.outputs.base_missing != 'true'
@@ -59,6 +88,8 @@ jobs:
           build_args: OVERLEAF_BASE_TAG=ghcr.io/iisec-suzaki/overleaf-iisec-ja-base:${{ needs.base.outputs.ja_tag }}
 
   translation:
+    needs: changes
+    if: needs.changes.outputs.translation == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -74,6 +105,8 @@ jobs:
           cache_scope: translation
 
   git-bridge:
+    needs: changes
+    if: needs.changes.outputs.git-bridge == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
