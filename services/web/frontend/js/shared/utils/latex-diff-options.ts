@@ -5,9 +5,7 @@ export type LatexDiffOptions = {
 
 export const DEFAULT_LATEXDIFF_OPTIONS: LatexDiffOptions = {
   style: 'CFONT',
-  // 既定は削除文を省略: \fbox{\parbox{...}} のような入れ子ブロックで
-  // 旧版・新版の parbox が二重になって枠内が崩れるのを防ぐ。
-  extraArgs: '--no-del',
+  extraArgs: '',
 }
 
 export const LATEXDIFF_STYLE_OPTIONS = [
@@ -27,7 +25,7 @@ export const LATEXDIFF_STYLE_OPTIONS = [
 ]
 
 function storageKey(projectId: string) {
-  return `latexdiff-options.v3.${projectId}`
+  return `latexdiff-options.v4.${projectId}`
 }
 
 /** ブラウザの localStorage からこのプロジェクトの表示設定を読み込みます。 */

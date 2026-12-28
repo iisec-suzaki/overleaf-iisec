@@ -94,10 +94,10 @@ export default function LatexDiffOptionsModal({
               --allow-spaces / --disable-citation-markup / --disable-auto-mbox
             </p>
             <p className="latexdiff-meta small mt-1 mb-0">
-              既定は <code>--no-del</code> で削除文を非表示にします（入れ子の
-              枠内が崩れるのを防止）。削除文も赤字で表示したい場合は{' '}
-              <code>--no-del</code> を消してください。追加引数はスタイル選択より
-              後に適用され、<code>--type=...</code> を書くと選択を上書きします。
+              入れ子の <code>{'\\fbox{\\parbox{...}{...}}'}</code> は生成前に
+              <code>minipage</code> へ変換し、1 つの枠のまま削除（赤）と追加（青）を
+              表示します。追加引数はスタイル選択より後に適用され、
+              <code>--type=...</code> を書くと選択を上書きします。
             </p>
           </OLFormGroup>
         </OLModalBody>

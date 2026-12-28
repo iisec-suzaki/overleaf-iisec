@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import signal
@@ -15,6 +16,138 @@ QUEUE = Path("/run/latexdiff")
 UID = 65534
 LIMIT = 32 * 1024 * 1024
 MODES = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
+
+
+def _matching_delimiter(text, start, open_char, close_char):
+    """Return index of the matching closing delimiter, honoring escapes/comments."""
+    depth = 0
+    i = start
+    while i < len(text):
+        char = text[i]
+        if char == "\\":
+            i += 2
+            continue
+        if char == "%":
+            newline = text.find("\n", i)
+            if newline < 0:
+                return -1
+            i = newline + 1
+            continue
+        if char == open_char:
+            depth += 1
+        elif char == close_char:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _skip_space_comments(text, pos):
+    while pos < len(text):
+        match = re.match(r"(?:\s|%[^\n]*(?:\n|$))*", text[pos:])
+        if not match or not match.group(0):
+            break
+        pos += len(match.group(0))
+        break
+    return pos
+
+
+def _rewrite_fbox_argument(argument):
+    prefix_match = re.match(r"(?:\s|%[^\n]*(?:\n|$))*", argument)
+    pos = len(prefix_match.group(0)) if prefix_match else 0
+    if not argument[pos:].startswith("\\parbox"):
+        return None
+    next_char = argument[pos + len("\\parbox") : pos + len("\\parbox") + 1]
+    if next_char.isalpha():
+        return None
+    pos += len("\\parbox")
+    optional = ""
+    while True:
+        pos = _skip_space_comments(argument, pos)
+        if pos >= len(argument) or argument[pos] != "[":
+            break
+        end = _matching_delimiter(argument, pos, "[", "]")
+        if end < 0:
+            return None
+        optional += argument[pos : end + 1]
+        pos = end + 1
+    pos = _skip_space_comments(argument, pos)
+    if pos >= len(argument) or argument[pos] != "{":
+        return None
+    end_width = _matching_delimiter(argument, pos, "{", "}")
+    if end_width < 0:
+        return None
+    width = argument[pos + 1 : end_width]
+    pos = _skip_space_comments(argument, end_width + 1)
+    if pos >= len(argument) or argument[pos] != "{":
+        return None
+    end_content = _matching_delimiter(argument, pos, "{", "}")
+    if end_content < 0:
+        return None
+    content = argument[pos + 1 : end_content]
+    suffix = argument[end_content + 1 :]
+    if not re.fullmatch(r"(?:\s|%[^\n]*(?:\n|$))*", suffix):
+        return None
+    return (
+        argument[:len(prefix_match.group(0))]
+        + "\\begin{minipage}"
+        + optional
+        + "{"
+        + width
+        + "}"
+        + content
+        + "\\end{minipage}"
+        + suffix
+    )
+
+
+def rewrite_fbox_parbox(text):
+    """Rewrite \fbox{\parbox{width}{content}} as one \fbox{minipage}.
+
+    latexdiff treats nested text commands as whole old/new parboxes, producing
+    two full-width boxes inside one fbox. A minipage lets latexdiff mark changes
+    inside a single box, keeping both deletions and additions.
+    """
+    result = []
+    pos = 0
+    while True:
+        start = text.find("\\fbox", pos)
+        if start < 0:
+            result.append(text[pos:])
+            break
+        after = start + len("\\fbox")
+        if after < len(text) and text[after].isalpha():
+            result.append(text[pos:after])
+            pos = after
+            continue
+        brace = _skip_space_comments(text, after)
+        if brace >= len(text) or text[brace] != "{":
+            result.append(text[pos:after])
+            pos = after
+            continue
+        end = _matching_delimiter(text, brace, "{", "}")
+        if end < 0:
+            result.append(text[pos:])
+            break
+        argument = text[brace + 1 : end]
+        rewritten = _rewrite_fbox_argument(argument)
+        if rewritten is None:
+            result.append(text[pos : end + 1])
+        else:
+            result.append(text[pos : brace + 1] + rewritten + "}")
+        pos = end + 1
+    return "".join(result)
+
+
+def rewrite_fbox_parbox_tree(root):
+    for path in root.rglob("*.tex"):
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+        rewritten = rewrite_fbox_parbox(text)
+        if rewritten != text:
+            path.write_text(
+                rewritten, encoding="utf-8", errors="surrogateescape"
+            )
 
 
 def extract(archive, dest):
@@ -59,6 +192,8 @@ def compile_diff(job, work, log):
         extract(job / (side + ".tar"), work / side)
         if not (work / side / main).is_file():
             raise ValueError(f"{label}に {main} がありません")
+    rewrite_fbox_parbox_tree(work / "old")
+    rewrite_fbox_parbox_tree(work / "new")
 
     # Use the new revision for images, packages and bibliography files.
     cwd = work / "new" / main.parent
