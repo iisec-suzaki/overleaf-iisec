@@ -128,9 +128,9 @@ export const MARKUP_STYLES = [
   'LUAUNDERLINE',
 ]
 
-/** `style` を検証・正規化します。未指定は既定の UNDERLINE にします。 */
+/** `style` を検証・正規化します。未指定は既定の CFONT にします。 */
 export function normalizeMarkupStyle(value) {
-  if (value === undefined || value === null || value === '') return 'UNDERLINE'
+  if (value === undefined || value === null || value === '') return 'CFONT'
   if (typeof value !== 'string') return null
   const style = value.trim().toUpperCase()
   return MARKUP_STYLES.includes(style) ? style : null

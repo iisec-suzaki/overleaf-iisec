@@ -4,13 +4,13 @@ export type LatexDiffOptions = {
 }
 
 export const DEFAULT_LATEXDIFF_OPTIONS: LatexDiffOptions = {
-  style: 'UNDERLINE',
+  style: 'CFONT',
   extraArgs: '',
 }
 
 export const LATEXDIFF_STYLE_OPTIONS = [
-  { value: 'UNDERLINE', label: '波下線（既定）' },
-  { value: 'CFONT', label: '色のみ・波下線なし' },
+  { value: 'UNDERLINE', label: '波下線（日本語長文で崩れやすい）' },
+  { value: 'CFONT', label: '色のみ・波下線なし（既定）' },
   { value: 'BOLD', label: '追加を太字・削除非表示' },
   { value: 'CTRADITIONAL', label: '青＋赤脚注' },
   { value: 'TRADITIONAL', label: '色なし＋脚注' },
@@ -25,7 +25,7 @@ export const LATEXDIFF_STYLE_OPTIONS = [
 ]
 
 function storageKey(projectId: string) {
-  return `latexdiff-options.${projectId}`
+  return `latexdiff-options.v2.${projectId}`
 }
 
 /** ブラウザの localStorage からこのプロジェクトの表示設定を読み込みます。 */

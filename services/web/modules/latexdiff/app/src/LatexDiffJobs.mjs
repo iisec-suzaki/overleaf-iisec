@@ -557,7 +557,7 @@ export function createJobs(
         toRef: job.toRef,
         mainFile: job.mainFile,
         engine: job.engine,
-        style: job.style || 'UNDERLINE',
+        style: job.style || 'CFONT',
         ...(job.extraOptions ? { extraOptions: job.extraOptions } : {}),
         name: job.name,
         createdAt: job.createdAt,

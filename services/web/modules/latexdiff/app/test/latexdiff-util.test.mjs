@@ -94,7 +94,7 @@ test('normalizeResultName keeps Japanese aliases and collapses controls', () => 
 })
 
 test('normalizeMarkupStyle defaults and accepts only known styles', () => {
-  assert.equal(normalizeMarkupStyle(undefined), 'UNDERLINE')
+  assert.equal(normalizeMarkupStyle(undefined), 'CFONT')
   assert.equal(normalizeMarkupStyle('cfont'), 'CFONT')
   assert.equal(normalizeMarkupStyle('BOLD'), 'BOLD')
   assert.equal(normalizeMarkupStyle('UNKNOWN'), null)
